@@ -21,6 +21,7 @@ interface ProductFormData {
   game_id: number | null;
   name: string;
   slug: string;
+  buyer_sku_code: string;
   description: string;
   price: number | '';
   original_price: number | '' | null;
@@ -44,6 +45,8 @@ interface ProductEditData {
   game_id: number | null;
   name: string;
   slug: string;
+  buyer_sku_code: string | null;
+  digiflazz_base_price?: number | null;
   description: string | null;
   price: number;
   original_price: number | null;
@@ -81,6 +84,7 @@ export default function AdminProductsForm() {
     game_id: product?.game_id ?? (games[0]?.id ?? 0),
     name: product?.name ?? '',
     slug: product?.slug ?? '',
+    buyer_sku_code: product?.buyer_sku_code ?? '',
     description: product?.description ?? '',
     price: product?.price ?? '',
     original_price: product?.original_price ?? null,
@@ -195,6 +199,17 @@ export default function AdminProductsForm() {
                   {form.errors.slug && <div className="text-sm text-red-400">{form.errors.slug}</div>}
                 </div>
 
+                <div className="space-y-2">
+                  <Label htmlFor="buyer_sku_code">Kode SKU Digiflazz (opsional)</Label>
+                  <Input
+                    id="buyer_sku_code"
+                    placeholder="Contoh: ML86"
+                    value={form.data.buyer_sku_code}
+                    onChange={(e) => form.setData('buyer_sku_code', e.target.value)}
+                  />
+                  {form.errors.buyer_sku_code && <div className="text-sm text-red-400">{form.errors.buyer_sku_code}</div>}
+                </div>
+
                 {form.data.type === 'game_topup' && (
                   <>
                     <div className="space-y-2">
@@ -246,13 +261,18 @@ export default function AdminProductsForm() {
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="price">Harga</Label>
+                  <Label htmlFor="price">Harga Jual (Rp)</Label>
                   <Input
                     id="price"
                     type="number"
                     value={form.data.price}
                     onChange={(e) => form.setData('price', e.target.value === '' ? '' : Number(e.target.value))}
                   />
+                  {product?.digiflazz_base_price !== null && product?.digiflazz_base_price !== undefined && (
+                    <div className="text-xs text-cyan-400">
+                      Harga Modal Digiflazz: Rp {product.digiflazz_base_price.toLocaleString('id-ID')}
+                    </div>
+                  )}
                   {form.errors.price && <div className="text-sm text-red-400">{form.errors.price}</div>}
                 </div>
 

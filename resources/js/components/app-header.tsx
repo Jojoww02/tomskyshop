@@ -26,6 +26,10 @@ const adminNavItems: NavItem[] = [
     title: 'Orders',
     url: '/admin/orders',
   },
+  {
+    title: 'Kupon & Promo',
+    url: '/admin/promos',
+  },
 ];
 
 const userNavItems: NavItem[] = [

@@ -2,8 +2,9 @@ import { Head, usePage, Link, router } from '@inertiajs/react';
 import { PageProps } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
-import { useState } from 'react';
-import { ArrowLeft, Gem, ShoppingCart } from 'lucide-react';
+import axios from 'axios';
+import { useEffect, useState } from 'react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Gem, Loader2, Search, ShoppingCart } from 'lucide-react';
 
 // Import banner images
 import MobileLegendBanner from '../../../assets/mobile_legend.webp';
@@ -56,15 +57,112 @@ interface Game {
   description: string;
   image_url: string | null;
   banner_url: string | null;
+  has_check_sku?: boolean;
+  requires_account_check?: boolean;
   category: {
     name: string;
   };
 }
 
+type AccountCheckState = 'idle' | 'checking' | 'pending' | 'verified' | 'error';
+
 export default function GameShow() {
   const { game, products } = usePage<PageProps<{ game: Game; products: Product[] }>>().props;
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [targetUserId, setTargetUserId] = useState('');
+  const [targetZoneId, setTargetZoneId] = useState('');
+  const [checkState, setCheckState] = useState<AccountCheckState>('idle');
+  const [verifiedNickname, setVerifiedNickname] = useState<string | null>(null);
+  const [verifiedTargetKey, setVerifiedTargetKey] = useState('');
+  const [checkMessage, setCheckMessage] = useState<string | null>(null);
+
+  const isMobileLegends = game.slug === 'mobile-legends';
+  const mustVerifyAccount = Boolean(game.requires_account_check);
+  const resolvedTargetId = isMobileLegends
+    ? targetUserId.trim() && targetZoneId.trim()
+      ? `${targetUserId.trim()} (${targetZoneId.trim()})`
+      : ''
+    : targetUserId.trim();
+
+  const isAccountVerified =
+    checkState === 'verified' && verifiedTargetKey !== '' && verifiedTargetKey === resolvedTargetId;
+
+  const resetVerification = () => {
+    if (checkState !== 'idle' || verifiedNickname !== null || checkMessage !== null) {
+      setCheckState('idle');
+      setVerifiedNickname(null);
+      setVerifiedTargetKey('');
+      setCheckMessage(null);
+    }
+  };
+
+  const runAccountCheck = async (silent = false) => {
+    if (!resolvedTargetId) return;
+    if (!silent) {
+      setCheckState('checking');
+      setCheckMessage(null);
+    }
+
+    try {
+      const { data } = await axios.post(
+        `/games/${game.slug}/check-account`,
+        {
+          user_id: targetUserId.trim(),
+          zone_id: isMobileLegends ? targetZoneId.trim() : null,
+        },
+        {
+          headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        },
+      );
+
+      if (data.status === 'verified' && data.nickname) {
+        setCheckState('verified');
+        setVerifiedNickname(String(data.nickname));
+        setVerifiedTargetKey(resolvedTargetId);
+        setCheckMessage(null);
+      } else if (data.status === 'pending') {
+        setCheckState('pending');
+        setCheckMessage(data.message ?? 'Pengecekan ID sedang diproses oleh server game...');
+      } else {
+        setCheckState('error');
+        setCheckMessage(data.message ?? 'Akun tidak ditemukan.');
+      }
+    } catch (err: unknown) {
+      setCheckState('error');
+      if (axios.isAxiosError(err)) {
+        if (err.response?.status === 429) {
+          setCheckMessage('Terlalu banyak percobaan Cek ID. Mohon tunggu 1 menit lalu coba lagi.');
+        } else {
+          setCheckMessage(
+            (err.response?.data as { message?: string } | undefined)?.message ??
+              'Gagal memvalidasi ID player. Periksa kembali User ID & Zone ID Anda.',
+          );
+        }
+      } else {
+        setCheckMessage('Terjadi kesalahan jaringan saat mengecek ID player.');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (checkState !== 'pending' || !resolvedTargetId) return;
+
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      if (attempts > 8) {
+        window.clearInterval(timer);
+        return;
+      }
+      void runAccountCheck(true);
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkState, resolvedTargetId]);
 
   const featuredProducts = products.filter((p: Product) => p.is_featured);
   const regularProducts = products.filter((p: Product) => !p.is_featured);
@@ -128,7 +226,7 @@ export default function GameShow() {
                             <h3 className="text-white font-bold text-lg mb-1">{product.name}</h3>
                             <p className="text-sm text-slate-400 mb-2">
                               {product.game_currency_amount} {product.package_type}
-                              {product.bonus_amount && (
+                              {Number(product.bonus_amount) > 0 && (
                                 <span className="text-cyan-400 ml-1 font-semibold">+{product.bonus_amount} bonus</span>
                               )}
                             </p>
@@ -187,8 +285,8 @@ export default function GameShow() {
                           <h3 className="text-white font-semibold">{product.name}</h3>
                           <p className="text-xs text-slate-400">
                             {product.game_currency_amount} {product.package_type}
-                            {product.bonus_amount && (
-                              <span className="text-cyan-400 ml-1">+{product.bonus_amount}</span>
+                            {Number(product.bonus_amount) > 0 && (
+                              <span className="text-cyan-400 ml-1">+{product.bonus_amount} bonus</span>
                             )}
                           </p>
                         </div>
@@ -231,7 +329,7 @@ export default function GameShow() {
                       <p className="text-white font-bold text-lg">{selectedProduct.name}</p>
                       <p className="text-sm text-cyan-400 mt-1 font-semibold">
                         {selectedProduct.game_currency_amount} {selectedProduct.package_type}
-                        {selectedProduct.bonus_amount && (
+                        {Number(selectedProduct.bonus_amount) > 0 && (
                           <span className="text-cyan-400 ml-1"> +{selectedProduct.bonus_amount} bonus</span>
                         )}
                       </p>
@@ -262,25 +360,119 @@ export default function GameShow() {
                       )}
                     </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-3">
-                        {game.name} ID / User ID
-                      </label>
-                      <input
-                        type="text"
-                        value={targetUserId}
-                        onChange={(e) => setTargetUserId(e.target.value)}
-                        placeholder={`Masukkan ${game.name} ID`}
-                        className="w-full h-14 px-5 bg-[#2a2d39] border border-[#3a3d49] text-white placeholder:text-[#8a8f9e] focus:border-blue-500 focus:bg-[#232631] rounded-2xl transition-all cursor-text"
-                      />
-                    </div>
+                    {isMobileLegends ? (
+                      <div className="space-y-3">
+                        <label className="block text-sm font-medium text-slate-300">
+                          User ID &amp; Zone ID Mobile Legends
+                        </label>
+                        <div className="grid grid-cols-3 gap-3">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={targetUserId}
+                            onChange={(e) => {
+                              setTargetUserId(e.target.value.replace(/\D+/g, ''));
+                              resetVerification();
+                            }}
+                            placeholder="User ID"
+                            className="col-span-2 h-14 px-5 bg-[#2a2d39] border border-[#3a3d49] text-white placeholder:text-[#8a8f9e] focus:border-blue-500 focus:bg-[#232631] rounded-2xl transition-all cursor-text"
+                          />
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={targetZoneId}
+                            onChange={(e) => {
+                              setTargetZoneId(e.target.value.replace(/\D+/g, ''));
+                              resetVerification();
+                            }}
+                            placeholder="Zone ID"
+                            className="col-span-1 h-14 px-4 bg-[#2a2d39] border border-[#3a3d49] text-white placeholder:text-[#8a8f9e] focus:border-blue-500 focus:bg-[#232631] rounded-2xl transition-all cursor-text"
+                          />
+                        </div>
+                        <p className="text-xs text-[#8a8f9e]">
+                          Contoh: User ID <span className="text-slate-300">12345678</span> dan Zone ID <span className="text-slate-300">1234</span>
+                        </p>
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-sm font-medium text-slate-300 mb-3">
+                          {game.name} ID / User ID
+                        </label>
+                        <input
+                          type="text"
+                          value={targetUserId}
+                          onChange={(e) => {
+                            setTargetUserId(e.target.value);
+                            resetVerification();
+                          }}
+                          placeholder={`Masukkan ${game.name} ID`}
+                          className="w-full h-14 px-5 bg-[#2a2d39] border border-[#3a3d49] text-white placeholder:text-[#8a8f9e] focus:border-blue-500 focus:bg-[#232631] rounded-2xl transition-all cursor-text"
+                        />
+                      </div>
+                    )}
+
+                    {mustVerifyAccount && (
+                      <div className="space-y-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={!resolvedTargetId || checkState === 'checking'}
+                          onClick={() => void runAccountCheck(false)}
+                          className="w-full h-12 rounded-2xl border-blue-500/50 bg-[#1a1c23] text-blue-300 hover:bg-blue-500/10 hover:text-white font-semibold cursor-pointer"
+                        >
+                          {checkState === 'checking' ? (
+                            <>
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              Mengecek ID Player...
+                            </>
+                          ) : (
+                            <>
+                              <Search className="mr-2 h-4 w-4" />
+                              {checkState === 'pending' ? 'Cek Ulang Status ID' : 'Cek ID Player'}
+                            </>
+                          )}
+                        </Button>
+
+                        {isAccountVerified && verifiedNickname && (
+                          <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">
+                            <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0 text-emerald-400" />
+                            <div>
+                              <div className="text-xs text-emerald-300/80">Akun Tervalidasi</div>
+                              <div className="font-bold text-white text-base">{verifiedNickname}</div>
+                              <div className="text-xs text-emerald-300/80 mt-0.5">ID: {resolvedTargetId}</div>
+                            </div>
+                          </div>
+                        )}
+
+                        {checkState === 'pending' && (
+                          <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
+                            <Loader2 className="mt-0.5 h-4 w-4 flex-shrink-0 animate-spin text-amber-400" />
+                            <div>{checkMessage ?? 'Sedang memvalidasi akun ke server Digiflazz...'}</div>
+                          </div>
+                        )}
+
+                        {checkState === 'error' && checkMessage && (
+                          <div className="flex items-start gap-3 rounded-2xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-200">
+                            <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-red-400" />
+                            <div>{checkMessage}</div>
+                          </div>
+                        )}
+
+                        {checkState === 'idle' && resolvedTargetId && (
+                          <p className="text-xs text-amber-300/90">
+                            Wajib klik <strong>Cek ID Player</strong> terlebih dahulu sebelum lanjut pembayaran.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <Button
                       className="w-full h-14 bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-blue-700 hover:to-blue-500 text-white font-bold rounded-2xl text-lg shadow-lg shadow-blue-500/30 transition-all"
-                      disabled={!targetUserId || !selectedProduct.in_stock}
+                      disabled={!resolvedTargetId || !selectedProduct.in_stock || (mustVerifyAccount && !isAccountVerified)}
                       onClick={() => {
-                        if (!selectedProduct || !targetUserId || !selectedProduct.in_stock) return;
-                        const url = `/checkout?product_id=${selectedProduct.id}&target_user_id=${encodeURIComponent(targetUserId)}`;
+                        if (!selectedProduct || !resolvedTargetId || !selectedProduct.in_stock) return;
+                        if (mustVerifyAccount && !isAccountVerified) return;
+                        const url = `/checkout?product_id=${selectedProduct.id}&target_user_id=${encodeURIComponent(resolvedTargetId)}`;
                         router.visit(url);
                       }}
                     >

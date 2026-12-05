@@ -9,6 +9,7 @@ use App\Http\Resources\PaymentResource;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
+use App\Services\PaymentGatewayService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -88,7 +89,7 @@ class PaymentController extends Controller
         }
     }
 
-    public function confirm(ConfirmPaymentRequest $request): JsonResponse
+    public function confirm(ConfirmPaymentRequest $request, PaymentGatewayService $paymentGateway): JsonResponse
     {
         $validated = $request->validated();
 
@@ -101,73 +102,61 @@ class PaymentController extends Controller
             ], 404);
         }
 
-        DB::beginTransaction();
-        try {
+        if (!empty($validated['payment_proof'])) {
             $payment->update([
-                'status' => Payment::STATUS_SUCCESS,
-                'paid_at' => now(),
-                'payment_reference' => $validated['payment_reference'] ?? Str::random(20),
-                'payment_proof_url' => $validated['payment_proof'] ?? null,
+                'payment_proof_url' => $validated['payment_proof'],
             ]);
-
-            $order->update([
-                'payment_status' => Order::PAYMENT_STATUS_PAID,
-                'paid_at' => now(),
-                'status' => Order::STATUS_PROCESSING,
-            ]);
-
-            DB::commit();
-
-            return response()->json([
-                'message' => 'Payment confirmed successfully',
-                'data' => new PaymentResource($payment->load('order')),
-            ]);
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return response()->json([
-                'message' => 'Failed to confirm payment',
-                'error' => $e->getMessage(),
-            ], 500);
         }
+
+        $result = $paymentGateway->processGatewayCallback(
+            $order->order_number,
+            'success',
+            $validated['payment_reference'] ?? null,
+            'api_confirm',
+        );
+
+        return response()->json([
+            'message' => 'Payment confirmed successfully',
+            'data' => new PaymentResource($result['order']->payment->load('order')),
+        ]);
     }
 
-    public function callback(Request $request): JsonResponse
+    public function callback(Request $request, PaymentGatewayService $paymentGateway): JsonResponse
     {
-        $request->validate([
-            'order_id' => 'required',
-            'status' => 'required|in:pending,success,failed,expired',
-            'payment_reference' => 'nullable|string',
-        ]);
-
-        $order = Order::findOrFail($request->order_id);
-        $payment = Payment::where('order_id', $order->id)->first();
-
-        if (!$payment) {
-            return response()->json(['message' => 'Payment not found'], 404);
+        $signature = $request->header('X-Payment-Signature');
+        if (!$paymentGateway->verifyCallbackSignature($request->getContent(), $signature)) {
+            return response()->json(['message' => 'Invalid payment webhook signature'], 401);
         }
 
-        $statusMap = [
-            'success' => Payment::STATUS_SUCCESS,
-            'failed' => Payment::STATUS_FAILED,
-            'expired' => Payment::STATUS_EXPIRED,
-            'pending' => Payment::STATUS_PENDING,
-        ];
-
-        $payment->update([
-            'status' => $statusMap[$request->status] ?? Payment::STATUS_PENDING,
-            'payment_reference' => $request->payment_reference,
-            'paid_at' => $request->status === 'success' ? now() : null,
+        $validated = $request->validate([
+            'order_number' => ['nullable', 'string'],
+            'order_id' => ['nullable'],
+            'status' => ['required', 'in:pending,success,paid,settlement,failed,expired,cancel,cancelled'],
+            'payment_reference' => ['nullable', 'string'],
         ]);
 
-        if ($request->status === 'success') {
-            $order->update([
-                'payment_status' => Order::PAYMENT_STATUS_PAID,
-                'paid_at' => now(),
-                'status' => Order::STATUS_PROCESSING,
-            ]);
+        $identifier = (string) ($validated['order_number'] ?? $validated['order_id'] ?? '');
+        if ($identifier === '') {
+            return response()->json(['message' => 'order_number or order_id is required'], 422);
         }
 
-        return response()->json(['message' => 'Callback processed']);
+        if ($validated['status'] === 'pending') {
+            return response()->json(['message' => 'Callback pending acknowledged']);
+        }
+
+        $result = $paymentGateway->processGatewayCallback(
+            $identifier,
+            $validated['status'],
+            $validated['payment_reference'] ?? null,
+            'webhook',
+        );
+
+        return response()->json([
+            'message' => 'Callback processed',
+            'order_number' => $result['order']->order_number,
+            'status' => $result['order']->status,
+            'payment_status' => $result['order']->payment_status,
+        ]);
     }
 
     private function generatePaymentNumber(string $method): string

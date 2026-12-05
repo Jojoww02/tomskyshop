@@ -14,6 +14,7 @@ class Game extends Model
     protected $fillable = [
         'name',
         'slug',
+        'check_sku_code',
         'description',
         'image_url',
         'banner_url',

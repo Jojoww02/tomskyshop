@@ -14,6 +14,7 @@ class ProductResource extends JsonResource
             'game_id' => $this->game_id,
             'name' => $this->name,
             'slug' => $this->slug,
+            'buyer_sku_code' => $this->buyer_sku_code,
             'description' => $this->description,
             'price' => (float) $this->price,
             'original_price' => $this->original_price ? (float) $this->original_price : null,
