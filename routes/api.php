@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DanaController;
+use App\Http\Controllers\Api\DigiflazzController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\GameController;
 use App\Http\Controllers\Api\OrderController;
@@ -36,6 +38,29 @@ Route::prefix('v1')->group(function () {
     Route::post('/payments/confirm', [PaymentController::class, 'confirm']);
     Route::post('/payments/callback', [PaymentController::class, 'callback']);
 
+    // DANA Business SNAP v2 Sandbox / Production Webhooks & Widget Binding
+    Route::get('/dana/finish-notify', fn () => response()->json([
+        'responseCode' => '2005600',
+        'responseMessage' => 'Successful',
+        'info' => 'DANA Finish Notify webhook endpoint active (accepts POST notifications from DANA).',
+    ]));
+    Route::post('/dana/finish-notify', [DanaController::class, 'finishNotify']);
+
+    Route::get('/dana/disburse-notify', fn () => response()->json([
+        'responseCode' => '2004300',
+        'responseMessage' => 'Successful',
+        'info' => 'DANA Disburse Notify webhook endpoint active (accepts POST notifications from DANA).',
+    ]));
+    Route::post('/dana/disburse-notify', [DanaController::class, 'disburseNotify']);
+    Route::post('/dana/apply-token', [DanaController::class, 'applyToken']);
+
+    Route::get('/digiflazz/saldo', [DigiflazzController::class, 'saldo']);
+    Route::get('/digiflazz/price-list', [DigiflazzController::class, 'priceList']);
+    Route::get('/digiflazz/mobile-legends/price-list', [DigiflazzController::class, 'mobileLegendsPriceList']);
+    Route::post('/digiflazz/check-account', [DigiflazzController::class, 'checkAccount'])->middleware('throttle:30,1');
+    Route::post('/digiflazz/webhook', [DigiflazzController::class, 'webhook']);
+    Route::post('/digiflazz/transaksi', [DigiflazzController::class, 'transaksi']);
+
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
 
@@ -58,6 +83,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('/orders/{order}', [OrderController::class, 'destroy']);
 
             Route::get('/payments', [PaymentController::class, 'index']);
+            Route::post('/digiflazz/sync-mobile-legends', [DigiflazzController::class, 'syncMobileLegends']);
         });
     });
 });

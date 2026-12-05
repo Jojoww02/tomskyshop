@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Game;
 use App\Models\Product;
+use App\Services\DigiflazzService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -18,15 +19,22 @@ class ProductController extends Controller
         $products = Product::query()
             ->with(['game'])
             ->when($request->integer('game_id'), fn ($q, $gameId) => $q->where('game_id', $gameId))
+            ->when($request->string('source')->toString() === 'digiflazz', fn ($q) => $q->whereNotNull('buyer_sku_code')->where('buyer_sku_code', '!=', ''))
+            ->when($request->string('status')->toString() === 'active', fn ($q) => $q->where('is_active', true))
+            ->orderByDesc('is_active')
             ->orderBy('game_id')
             ->orderBy('price')
-            ->paginate(20)
+            ->paginate(25)
+            ->withQueryString()
             ->through(function (Product $product) {
                 return [
                     'id' => $product->id,
+                    'type' => 'game_topup',
                     'game_id' => $product->game_id,
                     'name' => $product->name,
                     'slug' => $product->slug,
+                    'buyer_sku_code' => $product->buyer_sku_code,
+                    'digiflazz_base_price' => $product->digiflazz_base_price !== null ? (float) $product->digiflazz_base_price : null,
                     'price' => (float) $product->price,
                     'original_price' => $product->original_price ? (float) $product->original_price : null,
                     'flash_sale_price' => $product->flash_sale_price ? (float) $product->flash_sale_price : null,
@@ -62,9 +70,36 @@ class ProductController extends Controller
             'products' => $products,
             'games' => $games,
             'filters' => [
-                'game_id' => $request->integer('game_id'),
+                'game_id' => $request->integer('game_id') ?: null,
+                'source' => $request->string('source')->toString() ?: null,
+                'status' => $request->string('status')->toString() ?: null,
             ],
+            'syncResult' => $request->session()->get('sync_result'),
         ]);
+    }
+
+    public function syncDigiflazz(Request $request, DigiflazzService $digiflazz): RedirectResponse
+    {
+        $validated = $request->validate([
+            'margin_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'overwrite_prices' => ['nullable', 'boolean'],
+        ]);
+
+        $result = $digiflazz->syncMobileLegendsProducts(
+            marginPercent: (float) ($validated['margin_percent'] ?? 10.0),
+            overwritePrices: (bool) ($validated['overwrite_prices'] ?? false),
+        );
+
+        return redirect()
+            ->route('admin.products.index', ['source' => 'digiflazz'])
+            ->with('sync_result', [
+                'ok' => $result['ok'],
+                'message' => $result['message'],
+                'created' => $result['created'] ?? 0,
+                'updated' => $result['updated'] ?? 0,
+                'deactivated' => $result['deactivated'] ?? 0,
+                'check_sku_code' => $result['check_sku_code'] ?? null,
+            ]);
     }
 
     public function create(): Response
@@ -91,6 +126,8 @@ class ProductController extends Controller
                 'game_id' => $product->game_id,
                 'name' => $product->name,
                 'slug' => $product->slug,
+                'buyer_sku_code' => $product->buyer_sku_code,
+                'digiflazz_base_price' => $product->digiflazz_base_price !== null ? (float) $product->digiflazz_base_price : null,
                 'description' => $product->description,
                 'price' => (float) $product->price,
                 'original_price' => $product->original_price ? (float) $product->original_price : null,
@@ -164,6 +201,7 @@ class ProductController extends Controller
                     ->where(fn ($q) => $q->where('game_id', $gameId))
                     ->ignore($product?->id),
             ],
+            'buyer_sku_code' => ['nullable', 'string', 'max:100'],
             'description' => ['nullable', 'string'],
             'price' => ['required', 'numeric', 'min:0'],
             'original_price' => ['nullable', 'numeric', 'min:0'],

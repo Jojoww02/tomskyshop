@@ -11,6 +11,7 @@ interface OrderDetail {
   id: number;
   order_number: string;
   target_user_id: string;
+  target_nickname?: string | null;
   quantity: number;
   total_amount: number;
   discount_amount: number;
@@ -104,6 +105,9 @@ export default function AdminOrdersShow() {
                   <div>
                     <div className="text-sm text-slate-400">Target</div>
                     <div className="mt-1 text-white">{order.target_user_id}</div>
+                    {order.target_nickname && (
+                      <div className="text-xs text-emerald-400">Nickname: {order.target_nickname}</div>
+                    )}
                     <div className="text-xs text-slate-500">Quantity: {order.quantity}</div>
                   </div>
                   <div>
