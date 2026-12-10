@@ -9,6 +9,10 @@
   command = "echo 'TomSkyShop Netlify Edge Proxy Ready'"
   publish = "netlify-public"
 
+[build.environment]
+  DB_PASSWORD = ""
+  MAIL_PASSWORD = ""
+
 [[redirects]]
   from = "/*"
   to = "http://185.205.222.51:30000/:splat"
