@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PromoController as AdminPromoController;
+use App\Http\Controllers\Admin\QrisSettingController as AdminQrisSettingController;
 use App\Http\Controllers\Api\DanaController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\OrderController;
@@ -19,7 +20,6 @@ Route::get('/', function (Request $request) {
     $games = \App\Models\Game::with(['category'])
         ->active()
         ->orderBy('sort_order')
-        ->limit(8)
         ->get()
         ->map(function ($game) {
             return [
@@ -118,42 +118,13 @@ Route::get('/', function (Request $request) {
     ]);
 })->name('home');
 
-Route::get('/games', function () {
-    $games = \App\Models\Game::with(['category'])
-        ->active()
-        ->orderBy('sort_order')
-        ->get()
-        ->map(function ($game) {
-            return [
-                'id' => $game->id,
-                'name' => $game->name,
-                'slug' => $game->slug,
-                'description' => $game->description,
-                'image_url' => $game->image_url,
-                'category' => $game->category ? [
-                    'name' => $game->category->name,
-                    'slug' => $game->category->slug,
-                ] : null,
-                'products_count' => $game->products()->active()->count(),
-            ];
-        });
+Route::get('/games', function (Request $request) {
+    $query = array_filter([
+        'search' => $request->query('search'),
+        'category' => $request->query('category'),
+    ], fn ($value) => $value !== null && $value !== '');
 
-    $categories = \App\Models\Category::active()
-        ->orderBy('name')
-        ->get()
-        ->map(function ($category) {
-            return [
-                'id' => $category->id,
-                'name' => $category->name,
-                'slug' => $category->slug,
-                'icon' => $category->icon,
-            ];
-        });
-
-    return Inertia::render('games/index', [
-        'games' => $games,
-        'categories' => $categories,
-    ]);
+    return redirect()->route('home', $query);
 })->name('games.index');
 
 Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz) {
@@ -168,11 +139,18 @@ Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz)
         ->firstOrFail();
 
     $products = $game->products
-        ->sortBy(fn ($product) => [
-            $product->package_type === 'diamonds' ? 0 : 1,
-            (int) preg_replace('/\D+/', '', (string) ($product->game_currency_amount ?? '0')),
-            (float) $product->price,
-        ])
+        ->sortBy(function ($product) {
+            $isPass = $product->isPassPackage();
+            $amount = (int) preg_replace('/\D+/', '', (string) ($product->game_currency_amount ?? '0'));
+            $effectivePrice = (float) $product->getEffectivePrice();
+
+            return [
+                $isPass ? 1 : 0,
+                $isPass ? $effectivePrice : $amount,
+                $effectivePrice,
+                $product->id,
+            ];
+        })
         ->values()
         ->map(function ($product) {
         $isFlashSaleActive = $product->isFlashSaleActive();
@@ -193,6 +171,7 @@ Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz)
             'is_flash_sale_active' => $isFlashSaleActive,
             'flash_sale_ends_at' => $product->flash_sale_ends_at,
             'package_type' => $product->package_type,
+            'is_pass' => $product->isPassPackage(),
             'game_currency_amount' => $product->game_currency_amount,
             'bonus_amount' => $product->bonus_amount,
             'is_featured' => $product->is_featured,
@@ -332,6 +311,11 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/promos/{promo:id}/edit', [AdminPromoController::class, 'edit'])->name('promos.edit');
     Route::put('/promos/{promo:id}', [AdminPromoController::class, 'update'])->name('promos.update');
     Route::delete('/promos/{promo:id}', [AdminPromoController::class, 'destroy'])->name('promos.destroy');
+
+    Route::get('/qris', [AdminQrisSettingController::class, 'index'])->name('qris.index');
+    Route::post('/qris', [AdminQrisSettingController::class, 'update'])->name('qris.update');
+    Route::post('/qris/test-token', [AdminQrisSettingController::class, 'testToken'])->name('qris.test-token');
+    Route::post('/qris/preview-dynamic', [AdminQrisSettingController::class, 'previewDynamic'])->name('qris.preview-dynamic');
 });
 
 require __DIR__.'/settings.php';

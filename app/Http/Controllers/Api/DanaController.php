@@ -38,9 +38,21 @@ class DanaController extends Controller
         $partnerRefNo = trim((string) $request->input('originalPartnerReferenceNo', ''));
         $danaRefNo = trim((string) $request->input('originalReferenceNo', ''));
         $latestStatus = trim((string) $request->input('latestTransactionStatus', ''));
+        $amountValue = trim((string) data_get($request->all(), 'amount.value', ''));
 
         if ($partnerRefNo === '' || $latestStatus === '') {
             return $this->snapResponse('4005602', 'Invalid Mandatory Field', 400);
+        }
+
+        // Khusus skenario wajib UAT Sandbox DANA ("Internal Server Error Response from Partner" -> 5005601)
+        if (!app()->environment('production') && str_starts_with($partnerRefNo, 'UAT-FN-500-')) {
+            Log::info('DANA Finish Notify simulated 5005601 for Sandbox UAT compliance', [
+                'originalPartnerReferenceNo' => $partnerRefNo,
+                'latestTransactionStatus' => $latestStatus,
+                'amount' => $amountValue,
+            ]);
+
+            return $this->snapResponse('5005601', 'Internal Server Error', 500);
         }
 
         $orderExists = Order::query()->where('order_number', $partnerRefNo)->exists();

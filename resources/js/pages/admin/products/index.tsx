@@ -286,7 +286,20 @@ export default function AdminProductsIndex() {
                         </div>
                       </td>
                       <td className="py-3 pr-4">
-                        <div className="text-white">{p.game_currency_amount ?? '-'}</div>
+                        <div className="flex items-center gap-1.5 text-white">
+                          <span>{p.game_currency_amount ?? '-'}</span>
+                          {p.package_type && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                                p.package_type.toLowerCase().includes('pass') || p.package_type.toLowerCase().includes('bundle')
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {p.package_type}
+                            </span>
+                          )}
+                        </div>
                         {p.bonus_amount && p.bonus_amount !== '0' && <div className="text-xs text-cyan-400">+{p.bonus_amount} bonus</div>}
                       </td>
                       <td className="py-3 pr-4">

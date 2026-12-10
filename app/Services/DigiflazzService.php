@@ -792,6 +792,15 @@ class DigiflazzService
      */
     protected function parseMobileLegendsDenom(string $productName): array
     {
+        if (Product::isPassName($productName)) {
+            $multiplier = '1';
+            if (preg_match('/\b(\d+)\s*x\b/i', $productName, $m) || preg_match('/\bx\s*(\d+)\b/i', $productName, $m)) {
+                $multiplier = (string) max(1, (int) $m[1]);
+            }
+
+            return ['pass', $multiplier, '0'];
+        }
+
         if (preg_match('/(\d+)\s*\+\s*(\d+)\s*diamond/i', $productName, $m)) {
             $total = (int) $m[1] + (int) $m[2];
             return ['diamonds', (string) $total, (string) $m[2]];

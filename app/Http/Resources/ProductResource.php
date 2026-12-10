@@ -20,6 +20,7 @@ class ProductResource extends JsonResource
             'original_price' => $this->original_price ? (float) $this->original_price : null,
             'image_url' => $this->image_url,
             'package_type' => $this->package_type,
+            'is_pass' => $this->isPassPackage(),
             'game_currency_amount' => $this->game_currency_amount,
             'bonus_amount' => $this->bonus_amount,
             'is_featured' => $this->is_featured,

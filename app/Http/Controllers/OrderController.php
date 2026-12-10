@@ -12,6 +12,7 @@ use App\Models\PromoUsage;
 use App\Services\DanaPaymentService;
 use App\Services\DigiflazzService;
 use App\Services\PaymentGatewayService;
+use App\Services\ShopeePayQrisService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -264,12 +265,15 @@ class OrderController extends Controller
         string $orderNumber,
         DigiflazzService $digiflazz,
         PaymentGatewayService $paymentGateway,
+        ShopeePayQrisService $shopeePayQris,
     ): Response {
         $order = Order::query()
             ->with(['game', 'product', 'payment'])
             ->where('order_number', $orderNumber)
             ->where('user_id', $request->user()->id)
             ->firstOrFail();
+
+        $order = $shopeePayQris->ensureOrderHasDynamicQris($order);
 
         if ($order->payment_status === Order::PAYMENT_STATUS_PAID && $order->status === Order::STATUS_PROCESSING) {
             $order = $digiflazz->syncOrderStatus($order);
@@ -323,6 +327,7 @@ class OrderController extends Controller
         string $orderNumber,
         DigiflazzService $digiflazz,
         DanaPaymentService $dana,
+        ShopeePayQrisService $shopeePayQris,
         PaymentGatewayService $paymentGateway,
     ): JsonResponse {
         $order = Order::query()
@@ -330,6 +335,42 @@ class OrderController extends Controller
             ->where('order_number', $orderNumber)
             ->where('user_id', $request->user()->id)
             ->firstOrFail();
+
+        $gatewayWarning = null;
+        $forceCheck = $request->boolean('force');
+
+        // Jika masih unpaid pada metode QRIS / ShopeePay, cek mutasi ShopeePay Partner otomatis
+        if (
+            $order->payment_status === Order::PAYMENT_STATUS_UNPAID
+            && $order->status === Order::STATUS_PENDING
+            && $shopeePayQris->isQrisMethod($order->payment_method)
+            && $shopeePayQris->isDetectorConfigured()
+            && ($forceCheck || !Cache::has("shopeepay:query_throttle:{$order->id}"))
+        ) {
+            Cache::put("shopeepay:query_throttle:{$order->id}", 1, now()->addSeconds(4));
+            $order = $shopeePayQris->ensureOrderHasDynamicQris($order);
+            $qrisCheck = $shopeePayQris->checkAndClaimOrderPayment($order);
+
+            if ($qrisCheck['paid'] ?? false) {
+                $paymentGateway->processGatewayCallback(
+                    $order->order_number,
+                    'success',
+                    $qrisCheck['reference'] ?? null,
+                    'shopeepay_qris',
+                );
+                $order->refresh()->load(['payment', 'product', 'game']);
+            } elseif ($qrisCheck['expired'] ?? false) {
+                $paymentGateway->processGatewayCallback(
+                    $order->order_number,
+                    'expired',
+                    null,
+                    'shopeepay_qris_expired',
+                );
+                $order->refresh()->load(['payment', 'product', 'game']);
+            } elseif (($qrisCheck['error'] ?? '') === 'AUTH_EXPIRED') {
+                $gatewayWarning = $qrisCheck['message'] ?? null;
+            }
+        }
 
         // Jika masih unpaid pada metode DANA, cek status aktif ke DANA Query Payment tiap 6 detik
         if (
@@ -370,8 +411,11 @@ class OrderController extends Controller
                 'status' => $order->payment->status,
                 'payment_number' => $order->payment->payment_number,
                 'payment_reference' => $order->payment->payment_reference,
+                'amount' => (float) $order->payment->amount,
                 'paid_at' => $order->payment->paid_at,
+                'metadata' => $order->payment->metadata,
             ] : null,
+            'gateway_warning' => $gatewayWarning,
         ]);
     }
 

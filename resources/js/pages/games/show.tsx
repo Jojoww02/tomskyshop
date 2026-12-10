@@ -4,7 +4,7 @@ import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
 import axios from 'axios';
 import { useEffect, useState } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, Gem, Loader2, Search, ShoppingCart } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Crown, Gem, Layers, Loader2, Search, ShoppingCart } from 'lucide-react';
 
 // Import banner images
 import MobileLegendBanner from '../../../assets/mobile_legend.webp';
@@ -25,7 +25,9 @@ const bannerMap: Record<string, string> = {
   'valorant': ValorantBanner,
   'honor-of-kings': HonorOfKingsBanner,
   'call-of-duty': CallOfDutyBanner,
+  'cod-mobile': CallOfDutyBanner,
   'league-of-legends': LolBanner,
+  'lol-wild-rift': LolBanner,
 };
 
 interface Product {
@@ -42,6 +44,7 @@ interface Product {
   flash_sale_ends_at: string | null;
   image_url: string | null;
   package_type: string;
+  is_pass?: boolean;
   game_currency_amount: string;
   bonus_amount: string;
   is_featured: boolean;
@@ -49,6 +52,160 @@ interface Product {
   stock: number;
   in_stock: boolean;
 }
+
+const PASS_TYPE_KEYWORDS = [
+  'pass',
+  'diamond_pass',
+  'weekly_pass',
+  'monthly_pass',
+  'bundle',
+  'membership',
+  'member',
+  'subscription',
+  'welkin',
+  'starlight',
+  'card',
+  'royale_pass',
+  'battle_pass',
+  'booyah_pass',
+  'wild_pass',
+];
+
+const PASS_NAME_REGEX =
+  /\b(pass|bundle|membership|member|starlight|twilight|welkin|gnostic|booyah|weekly\s*card|monthly\s*card|weekly\s*elite|monthly\s*epic|weekly\s*deal|subscription|langganan|mingguan|bulanan)\b/i;
+
+function isPassProduct(product: Product): boolean {
+  if (typeof product.is_pass === 'boolean') {
+    return product.is_pass;
+  }
+
+  const rawType = (product.package_type ?? '').toLowerCase().trim();
+  if (
+    rawType !== '' &&
+    (PASS_TYPE_KEYWORDS.includes(rawType) ||
+      rawType.includes('pass') ||
+      rawType.includes('bundle') ||
+      rawType.includes('member'))
+  ) {
+    return true;
+  }
+
+  return PASS_NAME_REGEX.test(product.name ?? '');
+}
+
+function formatPackageUnit(packageType: string | null | undefined): string {
+  const raw = (packageType ?? '').toLowerCase().trim();
+  const unitMap: Record<string, string> = {
+    diamonds: 'Diamonds',
+    diamond: 'Diamond',
+    pass: 'Pass',
+    bundle: 'Bundle',
+    membership: 'Membership',
+    uc: 'UC',
+    genesis_crystal: 'Genesis Crystal',
+    vp: 'VP',
+    tokens: 'Tokens',
+    cp: 'CP',
+    rp: 'RP',
+    wild_cores: 'Wild Cores',
+  };
+
+  if (unitMap[raw]) {
+    return unitMap[raw];
+  }
+
+  return raw
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+function resolveCatalogLabels(gameSlug: string, regularItems: Product[]) {
+  const slug = gameSlug.toLowerCase();
+  const sampleType = (regularItems[0]?.package_type ?? '').toLowerCase().trim();
+
+  if (slug.includes('mobile-legend') || sampleType === 'diamonds' || sampleType === 'diamond') {
+    return {
+      regularButton: 'Diamond Biasa',
+      regularSection: 'Paket Diamond Biasa',
+      passButton: 'Diamond Pass & Bundle',
+      passSection: 'Diamond Pass & Bundle',
+    };
+  }
+
+  if (slug.includes('free-fire')) {
+    return {
+      regularButton: sampleType === 'uc' ? 'Diamond / UC' : 'Diamond Biasa',
+      regularSection: sampleType === 'uc' ? 'Paket Diamond / UC' : 'Paket Diamond Biasa',
+      passButton: 'Diamond Pass & Member',
+      passSection: 'Diamond Pass & Membership',
+    };
+  }
+
+  if (slug.includes('genshin') || sampleType === 'genesis_crystal') {
+    return {
+      regularButton: 'Genesis Crystal',
+      regularSection: 'Paket Genesis Crystal',
+      passButton: 'Welkin & Pass',
+      passSection: 'Welkin & Pass',
+    };
+  }
+
+  if (slug.includes('pubg') || sampleType === 'uc') {
+    return {
+      regularButton: 'UC Biasa',
+      regularSection: 'Paket UC Biasa',
+      passButton: 'Royale Pass & Bundle',
+      passSection: 'Royale Pass & Bundle',
+    };
+  }
+
+  if (slug.includes('valorant') || sampleType === 'vp') {
+    return {
+      regularButton: 'Valorant Points (VP)',
+      regularSection: 'Paket Valorant Points',
+      passButton: 'Pass & Bundle',
+      passSection: 'Pass & Bundle',
+    };
+  }
+
+  if (slug.includes('honor') || slug.includes('kings') || sampleType === 'tokens') {
+    return {
+      regularButton: 'Tokens Biasa',
+      regularSection: 'Paket Tokens Biasa',
+      passButton: 'Pass & Weekly Card',
+      passSection: 'Pass & Weekly Card',
+    };
+  }
+
+  if (slug.includes('call') || slug.includes('cod') || sampleType === 'cp') {
+    return {
+      regularButton: 'COD Points (CP)',
+      regularSection: 'Paket COD Points',
+      passButton: 'Battle Pass & Bundle',
+      passSection: 'Battle Pass & Bundle',
+    };
+  }
+
+  if (slug.includes('lol') || slug.includes('league') || sampleType === 'rp' || sampleType === 'wild_cores') {
+    return {
+      regularButton: 'Wild Cores / RP',
+      regularSection: 'Paket Wild Cores / RP',
+      passButton: 'Wild Pass & Bundle',
+      passSection: 'Wild Pass & Bundle',
+    };
+  }
+
+  return {
+    regularButton: 'Top Up Biasa',
+    regularSection: 'Paket Top Up Biasa',
+    passButton: 'Pass & Bundle',
+    passSection: 'Pass & Bundle',
+  };
+}
+
+type CatalogFilter = 'all' | 'regular' | 'pass';
 
 interface Game {
   id: number;
@@ -69,6 +226,7 @@ type AccountCheckState = 'idle' | 'checking' | 'pending' | 'verified' | 'error';
 export default function GameShow() {
   const { game, products } = usePage<PageProps<{ game: Game; products: Product[] }>>().props;
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [catalogFilter, setCatalogFilter] = useState<CatalogFilter>('all');
   const [targetUserId, setTargetUserId] = useState('');
   const [targetZoneId, setTargetZoneId] = useState('');
   const [checkState, setCheckState] = useState<AccountCheckState>('idle');
@@ -164,8 +322,99 @@ export default function GameShow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkState, resolvedTargetId]);
 
+  const regularCurrencyProducts = products.filter((p: Product) => !isPassProduct(p));
+  const passBundleProducts = products.filter((p: Product) => isPassProduct(p));
   const featuredProducts = products.filter((p: Product) => p.is_featured);
-  const regularProducts = products.filter((p: Product) => !p.is_featured);
+  const regularNonFeaturedProducts = regularCurrencyProducts.filter((p: Product) => !p.is_featured);
+  const passNonFeaturedProducts = passBundleProducts.filter((p: Product) => !p.is_featured);
+  const catalogLabels = resolveCatalogLabels(game.slug, regularCurrencyProducts);
+
+  const visibleRegularProducts =
+    catalogFilter === 'regular' ? regularCurrencyProducts : regularNonFeaturedProducts;
+  const visiblePassProducts =
+    catalogFilter === 'pass' ? passBundleProducts : passNonFeaturedProducts;
+
+  const renderProductCard = (product: Product) => {
+    const isSelected = selectedProduct?.id === product.id;
+    const isPass = isPassProduct(product);
+
+    return (
+      <button
+        key={product.id}
+        type="button"
+        onClick={() => setSelectedProduct(product)}
+        className={`text-left p-5 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${
+          isSelected
+            ? isPass
+              ? 'bg-gradient-to-r from-amber-600/20 to-amber-500/15 border-amber-400 shadow-lg shadow-amber-500/20'
+              : 'bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 border-blue-500 shadow-lg shadow-blue-500/20'
+            : isPass
+              ? 'bg-[#232631] border-amber-500/25 hover:border-amber-400/60 hover:bg-[#2a2d39]'
+              : 'bg-[#232631] border-[#2a2d39] hover:border-blue-500/50 hover:bg-[#2a2d39]'
+        }`}
+      >
+        <div className="flex items-center gap-4">
+          <div
+            className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${
+              isPass
+                ? 'bg-amber-500/15 border border-amber-500/30'
+                : 'bg-blue-500/10 border border-blue-500/20'
+            }`}
+          >
+            {isPass ? (
+              <Crown className="h-5 w-5 text-amber-400" />
+            ) : (
+              <Gem className="h-5 w-5 text-blue-400" />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="text-white font-semibold">{product.name}</h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              <p className="text-xs text-slate-400">
+                {product.game_currency_amount} {formatPackageUnit(product.package_type)}
+                {Number(product.bonus_amount) > 0 && (
+                  <span className="text-cyan-400 ml-1">+{product.bonus_amount} bonus</span>
+                )}
+              </p>
+              {isPass && (
+                <span className="inline-flex items-center rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                  Pass / Bundle
+                </span>
+              )}
+              {catalogFilter !== 'all' && product.is_featured && (
+                <span className="inline-flex items-center rounded-md bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-300">
+                  Unggulan
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="text-right flex-shrink-0">
+            <span className="text-white font-bold text-lg">
+              Rp {product.price.toLocaleString('id-ID')}
+            </span>
+            {(product.is_flash_sale_active ? product.base_price : product.original_price) && (
+              <div className="text-xs text-slate-500 line-through">
+                Rp {(product.is_flash_sale_active ? product.base_price : product.original_price)?.toLocaleString('id-ID')}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 mt-1">
+              {product.discount_percentage && (
+                <span className="text-xs text-pink-400 font-semibold">-{product.discount_percentage}%</span>
+              )}
+              {product.is_flash_sale_active && (
+                <span className="text-xs text-blue-300 font-semibold">Flash Sale</span>
+              )}
+              {!product.in_stock && (
+                <span className="text-xs text-red-400 font-semibold">Habis</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </button>
+    );
+  };
 
   return (
     <AppLayout>
@@ -186,7 +435,7 @@ export default function GameShow() {
           
           <div className="absolute bottom-0 left-0 right-0 p-8">
             <div className="max-w-7xl mx-auto">
-              <Link href="/games" className="text-[#8a8f9e] hover:text-white mb-4 inline-flex items-center gap-2 cursor-pointer transition-colors">
+              <Link href="/#katalog-game" className="text-[#8a8f9e] hover:text-white mb-4 inline-flex items-center gap-2 cursor-pointer transition-colors">
                 <ArrowLeft className="h-5 w-5" />
                 Kembali ke Daftar Game
               </Link>
@@ -201,113 +450,213 @@ export default function GameShow() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div className="grid lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-8">
-              {featuredProducts.length > 0 && (
+              {/* Filter Kategori Paket (Semua / Top Up Biasa / Pass & Bundle) */}
+              <div className="bg-[#232631] border border-[#2a2d39] rounded-2xl p-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCatalogFilter('all')}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                    catalogFilter === 'all'
+                      ? 'bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-white shadow-lg shadow-blue-500/25'
+                      : 'text-[#8a8f9e] hover:text-white hover:bg-[#2a2d39]'
+                  }`}
+                >
+                  <Layers className="h-4 w-4" />
+                  <span>Semua Paket</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      catalogFilter === 'all' ? 'bg-white/20 text-white' : 'bg-[#1a1c23] text-slate-400'
+                    }`}
+                  >
+                    {products.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCatalogFilter('regular')}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                    catalogFilter === 'regular'
+                      ? 'bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-white shadow-lg shadow-blue-500/25'
+                      : 'text-[#8a8f9e] hover:text-white hover:bg-[#2a2d39]'
+                  }`}
+                >
+                  <Gem className="h-4 w-4" />
+                  <span>{catalogLabels.regularButton}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      catalogFilter === 'regular' ? 'bg-white/20 text-white' : 'bg-[#1a1c23] text-slate-400'
+                    }`}
+                  >
+                    {regularCurrencyProducts.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCatalogFilter('pass')}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                    catalogFilter === 'pass'
+                      ? 'bg-gradient-to-r from-amber-600 to-amber-500 text-white shadow-lg shadow-amber-500/25'
+                      : 'text-[#8a8f9e] hover:text-amber-200 hover:bg-[#2a2d39]'
+                  }`}
+                >
+                  <Crown className="h-4 w-4" />
+                  <span>{catalogLabels.passButton}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      catalogFilter === 'pass' ? 'bg-white/20 text-white' : 'bg-[#1a1c23] text-amber-300/80'
+                    }`}
+                  >
+                    {passBundleProducts.length}
+                  </span>
+                </button>
+              </div>
+
+              {catalogFilter === 'all' && featuredProducts.length > 0 && (
                 <section>
                   <h2 className="text-2xl font-bold text-white mb-6 font-orbitron flex items-center gap-2">
                     <Gem className="h-6 w-6 text-blue-400" />
                     Paket Unggulan
                   </h2>
                   <div className="grid md:grid-cols-2 gap-4">
-                    {featuredProducts.map((product: Product) => (
-                      <button
-                        key={product.id}
-                        onClick={() => setSelectedProduct(product)}
-                        className={`text-left p-6 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${
-                          selectedProduct?.id === product.id
-                            ? 'bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 border-blue-500 shadow-lg shadow-blue-500/20'
-                            : 'bg-[#232631] border-[#2a2d39] hover:border-blue-500/50 hover:bg-[#2a2d39]'
-                        }`}
-                      >
-                        <div className="flex items-start gap-4">
-                          <div className="w-16 h-16 bg-gradient-to-br from-[#1e40af]/30 to-[#3b82f6]/30 rounded-2xl flex items-center justify-center flex-shrink-0">
-                            <Gem className="h-8 w-8 text-blue-400" />
-                          </div>
-                          <div className="flex-1">
-                            <h3 className="text-white font-bold text-lg mb-1">{product.name}</h3>
-                            <p className="text-sm text-slate-400 mb-2">
-                              {product.game_currency_amount} {product.package_type}
-                              {Number(product.bonus_amount) > 0 && (
-                                <span className="text-cyan-400 ml-1 font-semibold">+{product.bonus_amount} bonus</span>
-                              )}
-                            </p>
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-2xl font-bold text-white">
-                                Rp {product.price.toLocaleString('id-ID')}
-                              </span>
-                              {(product.is_flash_sale_active ? product.base_price : product.original_price) && (
-                                <span className="text-sm text-slate-500 line-through">
-                                  Rp {(product.is_flash_sale_active ? product.base_price : product.original_price)?.toLocaleString('id-ID')}
-                                </span>
+                    {featuredProducts.map((product: Product) => {
+                      const isPass = isPassProduct(product);
+                      return (
+                        <button
+                          key={product.id}
+                          type="button"
+                          onClick={() => setSelectedProduct(product)}
+                          className={`text-left p-6 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${
+                            selectedProduct?.id === product.id
+                              ? 'bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 border-blue-500 shadow-lg shadow-blue-500/20'
+                              : 'bg-[#232631] border-[#2a2d39] hover:border-blue-500/50 hover:bg-[#2a2d39]'
+                          }`}
+                        >
+                          <div className="flex items-start gap-4">
+                            <div
+                              className={`w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0 ${
+                                isPass
+                                  ? 'bg-gradient-to-br from-amber-600/30 to-amber-400/20'
+                                  : 'bg-gradient-to-br from-[#1e40af]/30 to-[#3b82f6]/30'
+                              }`}
+                            >
+                              {isPass ? (
+                                <Crown className="h-8 w-8 text-amber-400" />
+                              ) : (
+                                <Gem className="h-8 w-8 text-blue-400" />
                               )}
                             </div>
-                            <div className="flex items-center gap-2 mt-2">
-                              {product.discount_percentage && (
-                                <span className="inline-flex px-2 py-1 bg-pink-600/20 text-pink-400 text-xs font-bold rounded-lg">
-                                  -{product.discount_percentage}%
+                            <div className="flex-1">
+                              <h3 className="text-white font-bold text-lg mb-1">{product.name}</h3>
+                              <p className="text-sm text-slate-400 mb-2">
+                                {product.game_currency_amount} {formatPackageUnit(product.package_type)}
+                                {Number(product.bonus_amount) > 0 && (
+                                  <span className="text-cyan-400 ml-1 font-semibold">+{product.bonus_amount} bonus</span>
+                                )}
+                              </p>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-2xl font-bold text-white">
+                                  Rp {product.price.toLocaleString('id-ID')}
                                 </span>
-                              )}
-                              {product.is_flash_sale_active && (
-                                <span className="inline-flex px-2 py-1 bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 text-blue-300 text-xs font-bold rounded-lg">
-                                  Flash Sale
-                                </span>
+                                {(product.is_flash_sale_active ? product.base_price : product.original_price) && (
+                                  <span className="text-sm text-slate-500 line-through">
+                                    Rp {(product.is_flash_sale_active ? product.base_price : product.original_price)?.toLocaleString('id-ID')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 mt-2">
+                                {isPass && (
+                                  <span className="inline-flex px-2 py-1 bg-amber-500/20 text-amber-300 text-xs font-bold rounded-lg">
+                                    Pass / Bundle
+                                  </span>
+                                )}
+                                {product.discount_percentage && (
+                                  <span className="inline-flex px-2 py-1 bg-pink-600/20 text-pink-400 text-xs font-bold rounded-lg">
+                                    -{product.discount_percentage}%
+                                  </span>
+                                )}
+                                {product.is_flash_sale_active && (
+                                  <span className="inline-flex px-2 py-1 bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 text-blue-300 text-xs font-bold rounded-lg">
+                                    Flash Sale
+                                  </span>
+                                )}
+                              </div>
+                              {!product.in_stock && (
+                                <div className="mt-2 text-xs text-red-400 font-semibold">Stock habis</div>
                               )}
                             </div>
-                            {!product.in_stock && (
-                              <div className="mt-2 text-xs text-red-400 font-semibold">Stock habis</div>
-                            )}
                           </div>
-                        </div>
-                      </button>
-                    ))}
+                        </button>
+                      );
+                    })}
                   </div>
                 </section>
               )}
 
-              <section>
-                <h2 className="text-2xl font-bold text-white mb-6 font-orbitron flex items-center gap-2">
-                  <Gem className="h-6 w-6 text-slate-400" />
-                  Semua Paket
-                </h2>
-                <div className="grid md:grid-cols-2 gap-4">
-                  {regularProducts.map((product: Product) => (
-                    <button
-                      key={product.id}
-                      onClick={() => setSelectedProduct(product)}
-                      className={`text-left p-5 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${
-                        selectedProduct?.id === product.id
-                          ? 'bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 border-blue-500 shadow-lg shadow-blue-500/20'
-                          : 'bg-[#232631] border-[#2a2d39] hover:border-blue-500/50 hover:bg-[#2a2d39]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-4">
-                        <Gem className="h-6 w-6 text-slate-400 flex-shrink-0" />
-                        <div className="flex-1">
-                          <h3 className="text-white font-semibold">{product.name}</h3>
-                          <p className="text-xs text-slate-400">
-                            {product.game_currency_amount} {product.package_type}
-                            {Number(product.bonus_amount) > 0 && (
-                              <span className="text-cyan-400 ml-1">+{product.bonus_amount} bonus</span>
-                            )}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <span className="text-white font-bold text-lg">
-                            Rp {product.price.toLocaleString('id-ID')}
-                          </span>
-                          <div className="flex items-center justify-end gap-2 mt-1">
-                            {product.is_flash_sale_active && (
-                              <span className="text-xs text-blue-300 font-semibold">Flash Sale</span>
-                            )}
-                            {!product.in_stock && (
-                              <span className="text-xs text-red-400 font-semibold">Habis</span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </section>
+              {(catalogFilter === 'regular' || (catalogFilter === 'all' && visibleRegularProducts.length > 0)) && (
+                <section>
+                  <div className="flex items-center justify-between mb-6">
+                    <h2 className="text-2xl font-bold text-white font-orbitron flex items-center gap-2">
+                      <Gem className="h-6 w-6 text-blue-400" />
+                      {catalogLabels.regularSection}
+                    </h2>
+                    <span className="text-xs font-semibold text-slate-400 bg-[#232631] border border-[#2a2d39] px-3 py-1 rounded-full">
+                      {visibleRegularProducts.length} Paket
+                    </span>
+                  </div>
+
+                  {visibleRegularProducts.length > 0 ? (
+                    <div className="grid md:grid-cols-2 gap-4">
+                      {visibleRegularProducts.map((product: Product) => renderProductCard(product))}
+                    </div>
+                  ) : (
+                    <div className="bg-[#232631] border border-[#2a2d39] rounded-2xl p-8 text-center">
+                      <Gem className="h-10 w-10 text-slate-500 mx-auto mb-3" />
+                      <p className="text-white font-semibold">Belum ada {catalogLabels.regularSection}</p>
+                      <p className="text-sm text-[#8a8f9e] mt-1">
+                        Silakan cek kategori {catalogLabels.passButton} atau pilih game lainnya.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {(catalogFilter === 'pass' || (catalogFilter === 'all' && visiblePassProducts.length > 0)) && (
+                <section>
+                  <div className="flex items-center justify-between mb-6">
+                    <h2 className="text-2xl font-bold text-white font-orbitron flex items-center gap-2">
+                      <Crown className="h-6 w-6 text-amber-400" />
+                      {catalogLabels.passSection}
+                    </h2>
+                    <span className="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-full">
+                      {visiblePassProducts.length} Paket
+                    </span>
+                  </div>
+
+                  {visiblePassProducts.length > 0 ? (
+                    <div className="grid md:grid-cols-2 gap-4">
+                      {visiblePassProducts.map((product: Product) => renderProductCard(product))}
+                    </div>
+                  ) : (
+                    <div className="bg-[#232631] border border-[#2a2d39] rounded-2xl p-8 text-center">
+                      <Crown className="h-10 w-10 text-amber-500/60 mx-auto mb-3" />
+                      <p className="text-white font-semibold">Belum ada {catalogLabels.passSection}</p>
+                      <p className="text-sm text-[#8a8f9e] mt-1">
+                        Paket pass atau membership untuk {game.name} belum tersedia saat ini.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {catalogFilter === 'all' && products.length === 0 && (
+                <section className="bg-[#232631] border border-[#2a2d39] rounded-2xl p-10 text-center">
+                  <Gem className="h-10 w-10 text-slate-500 mx-auto mb-3" />
+                  <p className="text-white font-semibold">Belum ada produk tersedia</p>
+                  <p className="text-sm text-[#8a8f9e] mt-1">Katalog produk untuk {game.name} akan segera hadir.</p>
+                </section>
+              )}
 
               <section className="bg-[#232631] border border-[#2a2d39] rounded-3xl p-8">
                 <h2 className="text-2xl font-bold text-white mb-6 font-orbitron">Deskripsi Game</h2>
@@ -325,10 +674,18 @@ export default function GameShow() {
                 {selectedProduct ? (
                   <div className="space-y-6">
                     <div className="p-6 bg-gradient-to-r from-[#1e40af]/10 to-[#3b82f6]/10 border border-blue-600/30 rounded-2xl">
-                      <p className="text-sm text-slate-400 mb-2">Paket Terpilih</p>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <p className="text-sm text-slate-400">Paket Terpilih</p>
+                        {isPassProduct(selectedProduct) && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
+                            <Crown className="h-3 w-3" />
+                            Pass / Bundle
+                          </span>
+                        )}
+                      </div>
                       <p className="text-white font-bold text-lg">{selectedProduct.name}</p>
                       <p className="text-sm text-cyan-400 mt-1 font-semibold">
-                        {selectedProduct.game_currency_amount} {selectedProduct.package_type}
+                        {selectedProduct.game_currency_amount} {formatPackageUnit(selectedProduct.package_type)}
                         {Number(selectedProduct.bonus_amount) > 0 && (
                           <span className="text-cyan-400 ml-1"> +{selectedProduct.bonus_amount} bonus</span>
                         )}
