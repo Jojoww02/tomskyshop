@@ -12,6 +12,7 @@
 [build.environment]
   DB_PASSWORD = ""
   MAIL_PASSWORD = ""
+  REDIS_PASSWORD = ""
 
 [[redirects]]
   from = "/*"
