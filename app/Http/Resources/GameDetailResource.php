@@ -21,8 +21,14 @@ class GameDetailResource extends JsonResource
             'category' => new CategoryResource($this->whenLoaded('category')),
             'category_id' => $this->category_id,
             'products' => ProductResource::collection($this->whenLoaded('products')),
+            'regular_products' => ProductResource::collection(
+                $this->whenLoaded('products', fn() => $this->products->filter(fn($p) => !$p->isPassPackage())->values())
+            ),
+            'pass_products' => ProductResource::collection(
+                $this->whenLoaded('products', fn() => $this->products->filter(fn($p) => $p->isPassPackage())->values())
+            ),
             'featured_products' => ProductResource::collection(
-                $this->whenLoaded('products', fn() => $this->products->filter(fn($p) => $p->is_featured))
+                $this->whenLoaded('products', fn() => $this->products->filter(fn($p) => $p->is_featured)->values())
             ),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

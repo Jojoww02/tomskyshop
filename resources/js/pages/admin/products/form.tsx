@@ -216,10 +216,31 @@ export default function AdminProductsForm() {
                       <Label htmlFor="package_type">Tipe Paket</Label>
                       <Input
                         id="package_type"
-                        placeholder="diamonds / uc / genesis_crystal"
+                        placeholder="diamonds / pass / uc / genesis_crystal"
                         value={form.data.package_type}
                         onChange={(e) => form.setData('package_type', e.target.value)}
                       />
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {['diamonds', 'pass', 'uc', 'genesis_crystal', 'vp', 'tokens', 'cp'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              form.setData('package_type', preset);
+                              if (preset === 'pass' && !form.data.game_currency_amount) {
+                                form.setData('game_currency_amount', '1');
+                              }
+                            }}
+                            className={`rounded-md border px-2 py-0.5 text-xs transition cursor-pointer ${
+                              form.data.package_type === preset
+                                ? 'border-blue-500 bg-blue-500/20 text-blue-300'
+                                : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
                       {form.errors.package_type && <div className="text-sm text-red-400">{form.errors.package_type}</div>}
                     </div>
 

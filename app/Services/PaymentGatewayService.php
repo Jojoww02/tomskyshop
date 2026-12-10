@@ -16,6 +16,7 @@ class PaymentGatewayService
     public function __construct(
         protected DigiflazzService $digiflazz,
         protected DanaPaymentService $dana,
+        protected ShopeePayQrisService $shopeePayQris,
     ) {
     }
 
@@ -71,7 +72,13 @@ class PaymentGatewayService
         ];
 
         $paymentReference = null;
-        if ($paymentMethod->code === 'dana' && $this->dana->isConfigured()) {
+        $paymentAmount = (float) $order->final_amount;
+
+        if ($this->shopeePayQris->isQrisMethod($paymentMethod->code) && $paymentAmount > 0) {
+            $qrisMeta = $this->shopeePayQris->buildOrderQrisMetadata($order);
+            $metadata = array_merge($metadata, $qrisMeta);
+            $paymentAmount = (float) $qrisMeta['qris_amount'];
+        } elseif ($paymentMethod->code === 'dana' && $this->dana->isConfigured()) {
             $order->loadMissing(['product']);
             $danaResult = $this->dana->createOrder($order);
             if (!empty($danaResult['web_redirect_url'])) {
@@ -89,7 +96,7 @@ class PaymentGatewayService
             'payment_method' => $paymentMethod->code,
             'payment_number' => $paymentNumber,
             'payment_reference' => $paymentReference,
-            'amount' => $order->final_amount,
+            'amount' => $paymentAmount,
             'status' => Payment::STATUS_PENDING,
             'paid_at' => null,
             'metadata' => $metadata,

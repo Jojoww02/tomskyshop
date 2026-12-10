@@ -452,7 +452,8 @@ class DigiflazzMobileLegendsTest extends TestCase
         ]);
         Http::assertSentCount(1);
 
-        // Simulate Payment Gateway callback -> automatically triggers Digiflazz ML86 -> completed!
+        // Simulate Payment Gateway callback (explicitly enabled only for this unit test) -> automatically triggers Digiflazz ML86 -> completed!
+        config(['services.payment_gateway.simulator_enabled' => true]);
         $this->actingAs($user)
             ->post("/orders/{$order->order_number}/simulate-payment", [
                 'status' => 'success',

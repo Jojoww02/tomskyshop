@@ -4,8 +4,41 @@ import { PageProps } from '@/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import axios from 'axios';
+import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, ExternalLink, Loader2, ShieldCheck, XCircle, Zap } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  Loader2,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+
+interface PaymentMetadata {
+  gateway_driver?: string;
+  payment_method_name?: string;
+  account_number?: string | null;
+  account_name?: string | null;
+  expires_at?: string | null;
+  checkout_url?: string | null;
+  dana_response_code?: string | null;
+  dana_response_message?: string | null;
+  base_amount?: number;
+  unique_code?: number;
+  qris_amount?: number;
+  qris_payload?: string | null;
+  qris_merchant_name?: string | null;
+  qris_merchant_city?: string | null;
+  qris_ready?: boolean;
+  qris_warning?: string | null;
+}
 
 interface OrderDetail {
   id: number;
@@ -34,15 +67,7 @@ interface OrderDetail {
     payment_reference: string | null;
     amount: number;
     paid_at: string | null;
-    metadata?: {
-      payment_method_name?: string;
-      account_number?: string | null;
-      account_name?: string | null;
-      expires_at?: string | null;
-      checkout_url?: string | null;
-      dana_response_code?: string | null;
-      dana_response_message?: string | null;
-    } | null;
+    metadata?: PaymentMetadata | null;
   } | null;
 }
 
@@ -55,45 +80,117 @@ function formatRupiah(value: number) {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 }
 
+function formatCountdown(expiresIso?: string | null): string | null {
+  if (!expiresIso) return null;
+  const diffMs = new Date(expiresIso).getTime() - Date.now();
+  if (Number.isNaN(diffMs)) return null;
+  if (diffMs <= 0) return '00:00';
+  const totalSec = Math.floor(diffMs / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export default function OrderShow() {
-  const { order, simulatorEnabled } = usePage<OrderShowProps>().props;
+  const { order, simulatorEnabled, auth } = usePage<OrderShowProps>().props;
   const [liveOrder, setLiveOrder] = useState<OrderDetail>(order);
   const [simulating, setSimulating] = useState<'success' | 'expired' | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedAmount, setCopiedAmount] = useState(false);
+  const [checkingNow, setCheckingNow] = useState(false);
+  const [gatewayWarning, setGatewayWarning] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState<string | null>(() => formatCountdown(order.payment?.metadata?.expires_at));
+
+  const isAdmin = Boolean(auth?.user?.is_admin || auth?.user?.role === 'admin');
+  const isQrisOrder = liveOrder.payment_method === 'qris' || liveOrder.payment_method === 'shopeepay';
+  const qrisPayload = liveOrder.payment?.metadata?.qris_payload ?? null;
+  const qrisAmount = liveOrder.payment?.metadata?.qris_amount ?? liveOrder.payment?.amount ?? liveOrder.final_amount;
+  const uniqueCode = liveOrder.payment?.metadata?.unique_code ?? 0;
 
   useEffect(() => {
     setLiveOrder(order);
   }, [order]);
+
+  useEffect(() => {
+    let active = true;
+    if (!qrisPayload) {
+      setQrDataUrl(null);
+      return;
+    }
+
+    QRCode.toDataURL(qrisPayload, {
+      width: 320,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [qrisPayload]);
+
+  useEffect(() => {
+    const expiresAt = liveOrder.payment?.metadata?.expires_at;
+    setCountdown(formatCountdown(expiresAt));
+    if (!expiresAt || liveOrder.status !== 'pending') return;
+
+    const id = window.setInterval(() => {
+      setCountdown(formatCountdown(expiresAt));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [liveOrder.payment?.metadata?.expires_at, liveOrder.status]);
+
+  const pollStatus = async (force = false) => {
+    if (force) setCheckingNow(true);
+    try {
+      const { data } = await axios.get(`/orders/${liveOrder.order_number}/status${force ? '?force=1' : ''}`, {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (data.gateway_warning) {
+        setGatewayWarning(data.gateway_warning);
+      } else {
+        setGatewayWarning(null);
+      }
+      setLiveOrder((prev) => ({
+        ...prev,
+        status: data.status ?? prev.status,
+        payment_status: data.payment_status ?? prev.payment_status,
+        paid_at: data.paid_at ?? prev.paid_at,
+        digiflazz_status: data.digiflazz_status ?? prev.digiflazz_status,
+        digiflazz_sn: data.digiflazz_sn ?? prev.digiflazz_sn,
+        digiflazz_message: data.digiflazz_message ?? prev.digiflazz_message,
+        payment:
+          prev.payment && data.payment
+            ? {
+                ...prev.payment,
+                status: data.payment.status ?? prev.payment.status,
+                amount: data.payment.amount ?? prev.payment.amount,
+                payment_reference: data.payment.payment_reference ?? prev.payment.payment_reference,
+                paid_at: data.payment.paid_at ?? prev.payment.paid_at,
+                metadata: data.payment.metadata ?? prev.payment.metadata,
+              }
+            : prev.payment,
+      }));
+    } catch {
+      // Abaikan error jaringan sesaat saat polling
+    } finally {
+      if (force) setCheckingNow(false);
+    }
+  };
 
   // Auto-polling selama masih menunggu pembayaran (pending) atau sedang proses top-up Digiflazz (processing)
   useEffect(() => {
     const isActiveFlow = liveOrder.status === 'pending' || liveOrder.status === 'processing';
     if (!isActiveFlow) return;
 
-    const timer = window.setInterval(async () => {
-      try {
-        const { data } = await axios.get(`/orders/${liveOrder.order_number}/status`, {
-          headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        });
-        setLiveOrder((prev) => ({
-          ...prev,
-          status: data.status ?? prev.status,
-          payment_status: data.payment_status ?? prev.payment_status,
-          paid_at: data.paid_at ?? prev.paid_at,
-          digiflazz_status: data.digiflazz_status ?? prev.digiflazz_status,
-          digiflazz_sn: data.digiflazz_sn ?? prev.digiflazz_sn,
-          digiflazz_message: data.digiflazz_message ?? prev.digiflazz_message,
-          payment: prev.payment && data.payment
-            ? {
-                ...prev.payment,
-                status: data.payment.status ?? prev.payment.status,
-                payment_reference: data.payment.payment_reference ?? prev.payment.payment_reference,
-                paid_at: data.payment.paid_at ?? prev.payment.paid_at,
-              }
-            : prev.payment,
-        }));
-      } catch {
-        // Abaikan error jaringan sesaat saat polling
-      }
+    const timer = window.setInterval(() => {
+      void pollStatus(false);
     }, 4000);
 
     return () => window.clearInterval(timer);
@@ -114,6 +211,16 @@ export default function OrderShow() {
         onFinish: () => setSimulating(null),
       },
     );
+  };
+
+  const handleCopyQrisAmount = async () => {
+    try {
+      await navigator.clipboard.writeText(String(Math.round(qrisAmount)));
+      setCopiedAmount(true);
+      window.setTimeout(() => setCopiedAmount(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -140,18 +247,23 @@ export default function OrderShow() {
               <div className="flex items-start gap-3">
                 <Clock className="mt-0.5 h-6 w-6 flex-shrink-0 text-amber-400 animate-pulse" />
                 <div>
-                  <div className="font-semibold text-white">Menunggu Pembayaran Payment Gateway</div>
+                  <div className="font-semibold text-white">
+                    {isQrisOrder ? 'Menunggu Pembayaran QRIS' : 'Menunggu Pembayaran Payment Gateway'}
+                  </div>
                   <p className="mt-1 text-xs text-amber-200/90">
                     Pesanan sedang menunggu konfirmasi pembayaran otomatis. Diamond akan langsung dikirim ke akun game begitu pembayaran terverifikasi (tanpa perlu persetujuan Admin).
                   </p>
-                  {!liveOrder.payment?.metadata?.checkout_url && liveOrder.payment?.metadata?.dana_response_message && (
-                    <p className="mt-2 text-xs text-amber-300 font-medium">
-                      Info DANA: {liveOrder.payment.metadata.dana_response_message}
-                    </p>
-                  )}
+                  {liveOrder.payment_method === 'dana' &&
+                    !liveOrder.payment?.metadata?.checkout_url &&
+                    liveOrder.payment?.metadata?.dana_response_message && (
+                      <p className="mt-2 text-xs text-amber-300 font-medium">
+                        Info DANA: {liveOrder.payment.metadata.dana_response_message}
+                      </p>
+                    )}
+                  {gatewayWarning && <p className="mt-2 text-xs text-orange-300 font-medium">{gatewayWarning}</p>}
                 </div>
               </div>
-              {liveOrder.payment?.metadata?.checkout_url ? (
+              {liveOrder.payment_method === 'dana' && liveOrder.payment?.metadata?.checkout_url ? (
                 <a
                   href={liveOrder.payment.metadata.checkout_url}
                   className="inline-flex items-center justify-center rounded-xl bg-[#108ee9] hover:bg-[#0c7cd5] px-5 py-3 text-sm font-bold text-white shadow-lg transition whitespace-nowrap"
@@ -168,8 +280,139 @@ export default function OrderShow() {
                   Bayar dengan DANA
                   <ExternalLink className="ml-2 h-4 w-4" />
                 </Button>
+              ) : countdown ? (
+                <div className="rounded-xl border border-amber-400/30 bg-black/30 px-4 py-2 text-center whitespace-nowrap">
+                  <div className="text-[10px] uppercase tracking-wider text-amber-300/80">Sisa Waktu</div>
+                  <div className="font-mono text-lg font-bold text-white">{countdown}</div>
+                </div>
               ) : null}
             </div>
+          )}
+
+          {/* Panel Pembayaran QRIS Dinamis ShopeePay Partner */}
+          {isUnpaid && isQrisOrder && (
+            <Card className="border-orange-500/40 bg-[#232631]/95 overflow-hidden">
+              <CardContent className="p-6 text-white">
+                <div className="flex flex-col gap-6 md:flex-row md:items-center">
+                  {/* Left: QR Image Box */}
+                  <div className="flex flex-col items-center justify-center md:w-72 flex-shrink-0">
+                    {qrDataUrl ? (
+                      <div className="w-full rounded-2xl bg-white p-4 text-center text-slate-900 shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2">
+                          <span className="text-xs font-extrabold tracking-wider text-slate-800">QRIS</span>
+                          <span className="rounded bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700">
+                            ShopeePay Partner
+                          </span>
+                        </div>
+                        {liveOrder.payment?.metadata?.qris_merchant_name && (
+                          <div className="text-sm font-bold text-slate-900 truncate">
+                            {liveOrder.payment.metadata.qris_merchant_name}
+                          </div>
+                        )}
+                        <img
+                          src={qrDataUrl}
+                          alt={`QRIS ${liveOrder.order_number}`}
+                          className="mx-auto my-2 h-56 w-56 rounded-lg"
+                        />
+                        <div className="text-lg font-extrabold text-orange-600">{formatRupiah(qrisAmount)}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">Nominal terkunci otomatis saat di-scan</div>
+                      </div>
+                    ) : (
+                      <div className="w-full rounded-2xl border border-dashed border-orange-500/40 bg-orange-500/5 p-6 text-center space-y-3">
+                        <QrCode className="mx-auto h-12 w-12 text-orange-400/70" />
+                        <div className="text-sm font-semibold text-orange-200">Gambar QRIS Toko Belum Diatur</div>
+                        <p className="text-xs text-slate-400">
+                          {liveOrder.payment?.metadata?.qris_warning ??
+                            'Admin perlu mengunggah gambar QRIS statis ShopeePay Partner terlebih dahulu.'}
+                        </p>
+                        {isAdmin && (
+                          <Link href="/admin/qris">
+                            <Button size="sm" className="bg-orange-600 hover:bg-orange-500 text-white cursor-pointer mt-1">
+                              Atur QRIS di Panel Admin
+                            </Button>
+                          </Link>
+                        )}
+                      </div>
+                    )}
+
+                    {qrDataUrl && (
+                      <a
+                        href={qrDataUrl}
+                        download={`QRIS-${liveOrder.order_number}.png`}
+                        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-600 bg-slate-800/80 hover:bg-slate-700 px-4 py-2.5 text-xs font-semibold text-slate-100 transition"
+                      >
+                        <Download className="h-4 w-4" />
+                        Unduh Gambar QRIS
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Right: Payment Nominal & Instructions */}
+                  <div className="flex-1 space-y-4">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/15 px-3 py-1 text-xs font-semibold text-orange-300">
+                        <QrCode className="h-3.5 w-3.5" />
+                        Mendukung Semua E-Wallet &amp; Mobile Banking
+                      </div>
+                      <h2 className="mt-2 text-lg font-bold text-white">Scan Kode QR untuk Menyelesaikan Pembayaran</h2>
+                      <p className="mt-1 text-xs text-slate-300">
+                        Buka aplikasi <strong>ShopeePay, GoPay, DANA, OVO, BCA Mobile, Livin&apos; Mandiri, BRImo, SeaBank</strong>, atau aplikasi bank lainnya, lalu scan gambar QR di samping (atau unduh gambar QR lalu pilih dari galeri).
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-4 space-y-2 text-sm">
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span>Harga Pesanan</span>
+                        <span className="text-slate-200">{formatRupiah(liveOrder.final_amount)}</span>
+                      </div>
+                      {uniqueCode > 0 && (
+                        <div className="flex items-center justify-between text-xs text-slate-400">
+                          <span>Kode Unik Verifikasi Otomatis</span>
+                          <span className="text-orange-300 font-mono">+{formatRupiah(uniqueCode)}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between border-t border-[#2a2d39] pt-2.5">
+                        <span className="font-semibold text-white">Total Bayar QRIS</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-lg font-extrabold text-orange-400">{formatRupiah(qrisAmount)}</span>
+                          <button
+                            type="button"
+                            onClick={handleCopyQrisAmount}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-1 text-[11px] text-slate-200 cursor-pointer"
+                            title="Salin nominal"
+                          >
+                            {copiedAmount ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                            {copiedAmount ? 'Tersalin' : 'Salin'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        type="button"
+                        disabled={checkingNow}
+                        onClick={() => void pollStatus(true)}
+                        className="bg-orange-600 hover:bg-orange-500 text-white font-semibold cursor-pointer"
+                      >
+                        {checkingNow ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Mengecek Pembayaran...
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="mr-2 h-4 w-4" />
+                            Saya Sudah Bayar — Cek Sekarang
+                          </>
+                        )}
+                      </Button>
+                      <span className="text-xs text-slate-400">Halaman ini juga mengecek otomatis setiap 4 detik.</span>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           )}
 
           {isProcessingTopup && (
@@ -334,9 +577,15 @@ export default function OrderShow() {
                     <span className="font-medium">{liveOrder.payment.status}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#8a8f9e]">Nominal</span>
+                    <span className="text-[#8a8f9e]">Nominal Tagihan</span>
                     <span>{formatRupiah(liveOrder.payment.amount)}</span>
                   </div>
+                  {uniqueCode > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#8a8f9e]">Kode Unik QRIS</span>
+                      <span className="font-mono text-xs text-orange-300">+{formatRupiah(uniqueCode)}</span>
+                    </div>
+                  )}
                   {liveOrder.payment.payment_number && (
                     <div className="flex items-center justify-between">
                       <span className="text-[#8a8f9e]">Nomor Tagihan</span>

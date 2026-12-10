@@ -114,7 +114,8 @@ class OrderCheckoutAndWheelTest extends TestCase
         $this->assertSame(Order::STATUS_PENDING, $order->status);
         $this->assertSame(Order::PAYMENT_STATUS_UNPAID, $order->payment_status);
 
-        // Simulate Payment Gateway callback -> order completed
+        // Simulate Payment Gateway callback (explicitly enabled only for this unit test) -> order completed
+        config(['services.payment_gateway.simulator_enabled' => true]);
         $this->post('/orders/' . $order->order_number . '/simulate-payment', [
             'status' => 'success',
         ])->assertRedirect('/orders/' . $order->order_number);

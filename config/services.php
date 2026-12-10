@@ -50,8 +50,8 @@ return [
     ],
 
     'payment_gateway' => [
-        'driver' => env('PAYMENT_GATEWAY_DRIVER', 'dana'),
-        'simulator_enabled' => (bool) env('PAYMENT_GATEWAY_SIMULATOR', true),
+        'driver' => env('PAYMENT_GATEWAY_DRIVER', 'shopeepay_qris'),
+        'simulator_enabled' => (bool) env('PAYMENT_GATEWAY_SIMULATOR', false),
         'webhook_secret' => env('PAYMENT_GATEWAY_WEBHOOK_SECRET', ''),
     ],
 
@@ -68,6 +68,16 @@ return [
         'merchant_public_key' => env('DANA_MERCHANT_PUBLIC_KEY', ''),
         'public_key' => env('DANA_PUBLIC_KEY', ''),
         'create_order_path' => env('DANA_CREATE_ORDER_PATH', '/payment-gateway/v1.0/debit/payment-host-to-host.htm'),
+    ],
+
+    'shopeepay' => [
+        'token' => env('SHOPEEPAY_TOKEN', ''),
+        'merchant_id' => (int) env('SHOPEEPAY_MERCHANT_ID', 0),
+        'store_id' => (int) env('SHOPEEPAY_STORE_ID', 0),
+        'qris_static' => env('SHOPEEPAY_QRIS_STATIC', ''),
+        'detector_url' => env('SHOPEEPAY_DETECTOR_URL', ''),
+        'detector_api_key' => env('SHOPEEPAY_DETECTOR_API_KEY', ''),
+        'expires_minutes' => (int) env('SHOPEEPAY_QRIS_EXPIRES_MINUTES', 15),
     ],
 
 ];

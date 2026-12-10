@@ -1,0 +1,20 @@
+# ==============================================================================
+# TomSkyShop — Netlify Edge HTTPS & CDN Proxy Configuration
+# ==============================================================================
+# Meneruskan seluruh request https://tomskyshop.netlify.app secara transparan
+# (status 200) ke server VPS produksi TomSkyShop (185.205.222.51:30000).
+# ==============================================================================
+
+[build]
+  command = "echo 'TomSkyShop Netlify Edge Proxy Ready'"
+  publish = "netlify-public"
+
+[[redirects]]
+  from = "/*"
+  to = "http://185.205.222.51:30000/:splat"
+  status = 200
+  force = true
+  [redirects.headers]
+    X-Forwarded-Host = "tomskyshop.netlify.app"
+    X-Forwarded-Proto = "https"
+    X-Forwarded-Port = "443"

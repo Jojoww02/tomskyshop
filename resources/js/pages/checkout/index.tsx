@@ -69,7 +69,7 @@ export default function CheckoutIndex() {
   return (
     <AppLayout
       breadcrumbs={[
-        { title: 'Game', href: game ? `/games/${game.slug}` : '/games' },
+        { title: 'Game', href: game ? `/games/${game.slug}` : '/' },
         { title: 'Checkout', href: '/checkout' },
       ]}
     >
@@ -173,8 +173,14 @@ export default function CheckoutIndex() {
                           <div>
                             <div className="font-medium text-white">{m.name}</div>
                             <div className="mt-1 text-xs text-[#8a8f9e]">
-                              {m.type.toUpperCase()}
-                              {m.account_number && <span className="ml-2">• {m.account_number}</span>}
+                              {m.code === 'qris' ? (
+                                'Mendukung ShopeePay, GoPay, DANA, OVO, & semua Mobile Banking (Verifikasi Otomatis)'
+                              ) : (
+                                <>
+                                  {m.type.toUpperCase()}
+                                  {m.account_number && <span className="ml-2">• {m.account_number}</span>}
+                                </>
+                              )}
                             </div>
                           </div>
                           <div className={`h-4 w-4 rounded-full border ${form.data.payment_method === m.code ? 'border-blue-400 bg-[#3b82f6]' : 'border-[#8a8f9e]'}`} />
