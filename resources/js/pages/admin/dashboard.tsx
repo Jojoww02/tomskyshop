@@ -94,7 +94,12 @@ export default function AdminDashboard() {
             <h1 className="font-orbitron text-3xl font-bold text-white">Admin Dashboard</h1>
             <p className="mt-1 text-slate-400">Kelola dan monitor aplikasi TomSkyShop.</p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
+            <Link href="/admin/promos">
+              <Button variant="secondary" className="bg-slate-800 hover:bg-slate-700 cursor-pointer">
+                Kelola Kupon
+              </Button>
+            </Link>
             <Link href="/admin/orders">
               <Button variant="secondary" className="bg-slate-800 hover:bg-slate-700 cursor-pointer">
                 Lihat Orders

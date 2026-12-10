@@ -37,37 +37,26 @@ interface PaymentMethodOption {
   max_amount: number | null;
 }
 
-interface CouponOption {
-  code: string;
-  discount_percent: number;
-  expires_at: string | null;
-}
-
 type CheckoutPageProps = PageProps<{
   product: ProductCheckout;
   game: GameCheckout | null;
   target_user_id: string;
+  target_nickname?: string | null;
+  account_verified?: boolean;
   quantity: number;
   pricing: {
     unit_price: number;
     total_amount: number;
   };
   paymentMethods: PaymentMethodOption[];
-  availableCoupons: CouponOption[];
 }>;
 
 function formatRupiah(value: number) {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 }
 
-function formatDate(value: string | null) {
-  if (!value) return null;
-  const date = new Date(value);
-  return date.toLocaleString('id-ID');
-}
-
 export default function CheckoutIndex() {
-  const { product, game, target_user_id, quantity, pricing, paymentMethods, availableCoupons } = usePage<CheckoutPageProps>().props;
+  const { product, game, target_user_id, target_nickname, account_verified, quantity, pricing, paymentMethods } = usePage<CheckoutPageProps>().props;
 
   const form = useForm({
     product_id: product.id,
@@ -80,7 +69,7 @@ export default function CheckoutIndex() {
   return (
     <AppLayout
       breadcrumbs={[
-        { title: 'Game', href: game ? `/games/${game.slug}` : '/games' },
+        { title: 'Game', href: game ? `/games/${game.slug}` : '/' },
         { title: 'Checkout', href: '/checkout' },
       ]}
     >
@@ -136,9 +125,19 @@ export default function CheckoutIndex() {
                       <Input
                         id="target_user_id"
                         value={form.data.target_user_id}
-                        onChange={(e) => form.setData('target_user_id', e.target.value)}
+                        readOnly={Boolean(account_verified)}
+                        onChange={(e) => {
+                          if (!account_verified) {
+                            form.setData('target_user_id', e.target.value);
+                          }
+                        }}
                         className="bg-[#1a1c23] border-[#2a2d39] text-white placeholder:text-[#8a8f9e] focus:border-blue-500"
                       />
+                      {target_nickname && (
+                        <div className="text-xs text-emerald-400 font-medium">
+                          ✓ Nickname: <span className="text-white font-semibold">{target_nickname}</span>
+                        </div>
+                      )}
                       {form.errors.target_user_id && <div className="text-sm text-red-400">{form.errors.target_user_id}</div>}
                     </div>
 
@@ -174,8 +173,14 @@ export default function CheckoutIndex() {
                           <div>
                             <div className="font-medium text-white">{m.name}</div>
                             <div className="mt-1 text-xs text-[#8a8f9e]">
-                              {m.type.toUpperCase()}
-                              {m.account_number && <span className="ml-2">• {m.account_number}</span>}
+                              {m.code === 'qris' ? (
+                                'Mendukung ShopeePay, GoPay, DANA, OVO, & semua Mobile Banking (Verifikasi Otomatis)'
+                              ) : (
+                                <>
+                                  {m.type.toUpperCase()}
+                                  {m.account_number && <span className="ml-2">• {m.account_number}</span>}
+                                </>
+                              )}
                             </div>
                           </div>
                           <div className={`h-4 w-4 rounded-full border ${form.data.payment_method === m.code ? 'border-blue-400 bg-[#3b82f6]' : 'border-[#8a8f9e]'}`} />
@@ -186,34 +191,14 @@ export default function CheckoutIndex() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="discount_code" className="text-white">Kode Promo / Kupon (opsional)</Label>
+                    <Label htmlFor="discount_code" className="text-white">Kode Kupon / Promo (opsional)</Label>
                     <Input
                       id="discount_code"
-                      placeholder="contoh: GACHA-XXXXXX / HEMAT10"
+                      placeholder="Masukkan kode kupon resmi (contoh: HEMAT5)"
                       value={form.data.discount_code}
                       onChange={(e) => form.setData('discount_code', e.target.value.toUpperCase())}
                       className="bg-[#1a1c23] border-[#2a2d39] text-white placeholder:text-[#8a8f9e] focus:border-blue-500"
                     />
-                    {availableCoupons.length > 0 && (
-                      <div className="mt-3 rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-4">
-                        <div className="mb-2 text-sm font-medium text-[#8a8f9e]">Kupon kamu</div>
-                        <div className="grid gap-2">
-                          {availableCoupons.map((c) => (
-                            <button
-                              type="button"
-                              key={c.code}
-                              onClick={() => form.setData('discount_code', c.code)}
-                              className="flex items-center justify-between rounded-lg border border-[#2a2d39] bg-[#232631]/60 px-3 py-2 text-left hover:bg-[#232631]"
-                            >
-                              <div className="text-sm text-white">
-                                {c.code} <span className="ml-2 text-cyan-300">-{c.discount_percent}%</span>
-                              </div>
-                              <div className="text-xs text-[#8a8f9e]">{formatDate(c.expires_at) ?? 'Tanpa expiry'}</div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                     {form.errors.discount_code && <div className="text-sm text-red-400">{form.errors.discount_code}</div>}
                   </div>
 

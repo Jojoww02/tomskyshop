@@ -44,6 +44,34 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user(),
             ],
+            'searchableGames' => fn () => $this->resolveSearchableGames(),
         ]);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function resolveSearchableGames(): array
+    {
+        try {
+            return \App\Models\Game::with(['category:id,name,slug'])
+                ->active()
+                ->orderBy('sort_order')
+                ->get(['id', 'name', 'slug', 'image_url', 'category_id'])
+                ->map(fn (\App\Models\Game $game) => [
+                    'id' => $game->id,
+                    'name' => $game->name,
+                    'slug' => $game->slug,
+                    'image_url' => $game->image_url,
+                    'category' => $game->category ? [
+                        'name' => $game->category->name,
+                        'slug' => $game->category->slug,
+                    ] : null,
+                ])
+                ->values()
+                ->all();
+        } catch (\Throwable) {
+            return [];
+        }
     }
 }

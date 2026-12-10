@@ -11,13 +11,33 @@ class Product extends Model
 {
     use HasFactory;
 
+    public const PASS_PACKAGE_TYPES = [
+        'pass',
+        'diamond_pass',
+        'weekly_pass',
+        'monthly_pass',
+        'bundle',
+        'membership',
+        'member',
+        'subscription',
+        'welkin',
+        'starlight',
+        'card',
+        'royale_pass',
+        'battle_pass',
+        'booyah_pass',
+        'wild_pass',
+    ];
+
     protected $fillable = [
         'game_id',
         'name',
         'slug',
+        'buyer_sku_code',
         'description',
         'price',
         'original_price',
+        'digiflazz_base_price',
         'flash_sale_price',
         'image_url',
         'package_type',
@@ -33,6 +53,7 @@ class Product extends Model
     protected $casts = [
         'price' => 'decimal:2',
         'original_price' => 'decimal:2',
+        'digiflazz_base_price' => 'decimal:2',
         'flash_sale_price' => 'decimal:2',
         'is_featured' => 'boolean',
         'is_flash_sale' => 'boolean',
@@ -89,6 +110,37 @@ class Product extends Model
         }
 
         return (float) $this->price;
+    }
+
+    public static function isPassName(?string $name): bool
+    {
+        $clean = trim((string) $name);
+        if ($clean === '') {
+            return false;
+        }
+
+        return (bool) preg_match(
+            '/\b(pass|bundle|membership|member|starlight|twilight|welkin|gnostic|booyah|weekly\s*card|monthly\s*card|weekly\s*elite|monthly\s*epic|weekly\s*deal|subscription|langganan|mingguan|bulanan)\b/i',
+            $clean
+        );
+    }
+
+    public function isPassPackage(): bool
+    {
+        $type = strtolower(trim((string) ($this->package_type ?? '')));
+        if (
+            $type !== ''
+            && (
+                in_array($type, self::PASS_PACKAGE_TYPES, true)
+                || str_contains($type, 'pass')
+                || str_contains($type, 'bundle')
+                || str_contains($type, 'member')
+            )
+        ) {
+            return true;
+        }
+
+        return self::isPassName($this->name);
     }
 
     public function getRouteKeyName(): string

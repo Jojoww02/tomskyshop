@@ -35,6 +35,11 @@ class PaymentMethodController extends Controller
         return response()->json([
             'data' => [
                 [
+                    'code' => 'qris',
+                    'name' => 'QRIS',
+                    'icon' => 'qr-code',
+                ],
+                [
                     'code' => 'bank',
                     'name' => 'Bank Transfer',
                     'icon' => 'building-columns',

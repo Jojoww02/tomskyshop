@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Coupon;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Payment;
@@ -10,16 +9,22 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\Promo;
 use App\Models\PromoUsage;
+use App\Services\DanaPaymentService;
+use App\Services\DigiflazzService;
+use App\Services\PaymentGatewayService;
+use App\Services\ShopeePayQrisService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class OrderController extends Controller
 {
-    public function checkout(Request $request): Response
+    public function checkout(Request $request, DigiflazzService $digiflazz): Response
     {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
@@ -32,6 +37,22 @@ class OrderController extends Controller
             ->whereKey($data['product_id'])
             ->where('is_active', true)
             ->firstOrFail();
+
+        if ($product->game?->slug === 'mobile-legends') {
+            $digits = preg_replace('/\D+/', '', $data['target_user_id']);
+            if (strlen((string) $digits) < 6) {
+                abort(422, 'Format User ID & Zone ID Mobile Legends tidak valid.');
+            }
+        }
+
+        $customerNo = $digiflazz->formatCustomerNo($product->game, $data['target_user_id']);
+        $verifiedAccount = $product->game
+            ? $digiflazz->getCachedVerifiedAccount($product->game->slug, $customerNo)
+            : null;
+
+        if ($digiflazz->resolveCheckSkuCode($product->game) !== '' && !$verifiedAccount) {
+            abort(422, 'Akun game belum tervalidasi. Silakan lakukan Cek ID terlebih dahulu.');
+        }
 
         $quantity = (int) ($data['quantity'] ?? 1);
         $unitPrice = $product->getEffectivePrice();
@@ -53,25 +74,6 @@ class OrderController extends Controller
             ])
             ->values();
 
-        $availableCoupons = collect();
-        if (Schema::hasTable('coupons')) {
-            $availableCoupons = Coupon::query()
-                ->where('user_id', $request->user()->id)
-                ->where('is_redeemed', false)
-                ->where(function ($q) {
-                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
-                })
-                ->orderByDesc('discount_percent')
-                ->limit(20)
-                ->get()
-                ->map(fn (Coupon $coupon) => [
-                    'code' => $coupon->code,
-                    'discount_percent' => $coupon->discount_percent,
-                    'expires_at' => $coupon->expires_at,
-                ])
-                ->values();
-        }
-
         return Inertia::render('checkout/index', [
             'product' => [
                 'id' => $product->id,
@@ -92,17 +94,18 @@ class OrderController extends Controller
                 'slug' => $product->game->slug,
             ] : null,
             'target_user_id' => $data['target_user_id'],
+            'target_nickname' => $verifiedAccount['nickname'] ?? null,
+            'account_verified' => $verifiedAccount !== null,
             'quantity' => $quantity,
             'pricing' => [
                 'unit_price' => (float) $unitPrice,
                 'total_amount' => (float) $totalAmount,
             ],
             'paymentMethods' => $paymentMethods,
-            'availableCoupons' => $availableCoupons,
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, DigiflazzService $digiflazz, PaymentGatewayService $paymentGateway)
     {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
@@ -114,12 +117,29 @@ class OrderController extends Controller
 
         $userId = $request->user()->id;
 
-        $order = DB::transaction(function () use ($data, $userId) {
+        $order = DB::transaction(function () use ($data, $userId, $digiflazz, $paymentGateway) {
             $product = Product::query()
+                ->with(['game'])
                 ->whereKey($data['product_id'])
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($product->game?->slug === 'mobile-legends') {
+                $digits = preg_replace('/\D+/', '', $data['target_user_id']);
+                if (strlen((string) $digits) < 6) {
+                    abort(422, 'Format User ID & Zone ID Mobile Legends tidak valid.');
+                }
+            }
+
+            $customerNo = $digiflazz->formatCustomerNo($product->game, $data['target_user_id']);
+            $verifiedAccount = $product->game
+                ? $digiflazz->getCachedVerifiedAccount($product->game->slug, $customerNo)
+                : null;
+
+            if ($digiflazz->resolveCheckSkuCode($product->game) !== '' && !$verifiedAccount) {
+                abort(422, 'Akun game belum tervalidasi. Silakan lakukan Cek ID terlebih dahulu.');
+            }
 
             if ($product->stock !== -1 && $product->stock < $data['quantity']) {
                 abort(422, 'Stock tidak mencukupi.');
@@ -134,36 +154,27 @@ class OrderController extends Controller
             $totalAmount = $unitPrice * $data['quantity'];
 
             $discountAmount = 0.0;
-            $discountCode = $data['discount_code'] ? strtoupper(trim($data['discount_code'])) : null;
-            $appliedCoupon = null;
+            $discountCode = !empty($data['discount_code']) ? strtoupper(trim($data['discount_code'])) : null;
             $appliedPromo = null;
 
+            // Hanya menerima Kode Kupon / Promo resmi yang dibuat dari Admin Panel (bukan kupon spin wheel)
             if ($discountCode) {
-                $coupon = Coupon::query()
-                    ->where('user_id', $userId)
+                $promo = Promo::query()
+                    ->valid()
                     ->where('code', $discountCode)
-                    ->where('is_redeemed', false)
-                    ->where(function ($q) {
-                        $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
-                    })
                     ->lockForUpdate()
                     ->first();
 
-                if ($coupon) {
-                    $discountAmount = ($totalAmount * $coupon->discount_percent) / 100;
-                    $appliedCoupon = $coupon;
-                } else {
-                    $promo = Promo::query()
-                        ->valid()
-                        ->where('code', $discountCode)
-                        ->lockForUpdate()
-                        ->first();
-
-                    if ($promo && $promo->isValid()) {
-                        $discountAmount = $promo->calculateDiscount($totalAmount);
-                        $appliedPromo = $promo;
-                    }
+                if (!$promo || !$promo->isValid()) {
+                    abort(422, 'Kode kupon / promo tidak valid atau sudah kedaluwarsa.');
                 }
+
+                if ($totalAmount < (float) $promo->min_order_amount) {
+                    abort(422, 'Nominal belanja belum memenuhi syarat minimum kode kupon ini.');
+                }
+
+                $discountAmount = $promo->calculateDiscount($totalAmount);
+                $appliedPromo = $promo;
             }
 
             $finalAmount = max(0, $totalAmount - $discountAmount);
@@ -174,30 +185,19 @@ class OrderController extends Controller
                 'game_id' => $product->game_id,
                 'product_id' => $product->id,
                 'target_user_id' => $data['target_user_id'],
+                'target_nickname' => $verifiedAccount['nickname'] ?? null,
                 'quantity' => $data['quantity'],
                 'total_amount' => $totalAmount,
                 'discount_amount' => $discountAmount,
                 'final_amount' => $finalAmount,
-                'status' => Order::STATUS_PROCESSING,
-                'payment_status' => Order::PAYMENT_STATUS_PAID,
+                'status' => Order::STATUS_PENDING,
+                'payment_status' => Order::PAYMENT_STATUS_UNPAID,
                 'payment_method' => $paymentMethod->code,
-                'paid_at' => now(),
-                'admin_notes' => 'AUTO: paid (no payment gateway)',
+                'paid_at' => null,
+                'admin_notes' => 'Menunggu pembayaran dari Payment Gateway',
             ]);
 
-            Payment::create([
-                'order_id' => $order->id,
-                'payment_method' => $paymentMethod->code,
-                'payment_number' => 'PAY-' . now()->format('Ymd') . '-' . Str::upper(Str::random(8)),
-                'amount' => $finalAmount,
-                'status' => Payment::STATUS_SUCCESS,
-                'paid_at' => now(),
-                'metadata' => [
-                    'payment_method_name' => $paymentMethod->name,
-                    'account_number' => $paymentMethod->account_number,
-                    'account_name' => $paymentMethod->account_name,
-                ],
-            ]);
+            $paymentGateway->createPendingPayment($order, $paymentMethod);
 
             if ($appliedPromo) {
                 PromoUsage::create([
@@ -211,13 +211,6 @@ class OrderController extends Controller
                 $appliedPromo->increment('used_count');
             }
 
-            if ($appliedCoupon) {
-                $appliedCoupon->update([
-                    'is_redeemed' => true,
-                    'redeemed_order_id' => $order->id,
-                ]);
-            }
-
             if ($product->stock !== -1) {
                 $product->decrement('stock', $data['quantity']);
             }
@@ -225,20 +218,12 @@ class OrderController extends Controller
             return $order;
         });
 
-        $orderId = $order->id;
-        app()->terminating(function () use ($orderId) {
-            try {
-                Order::query()
-                    ->whereKey($orderId)
-                    ->where('status', Order::STATUS_PROCESSING)
-                    ->update([
-                        'status' => Order::STATUS_COMPLETED,
-                    ]);
-            } catch (\Throwable $e) {
-            }
-        });
+        // Jika final_amount == 0 (misal diskon 100%), langsung proses otomatis
+        if ((float) $order->final_amount <= 0) {
+            $paymentGateway->processGatewayCallback($order->order_number, 'success', 'FREE-PROMO', 'free_discount');
+        }
 
-        return redirect()->route('orders.wheel', ['orderNumber' => $order->order_number]);
+        return redirect()->route('orders.show', ['orderNumber' => $order->order_number]);
     }
 
     public function index(Request $request): Response
@@ -275,13 +260,25 @@ class OrderController extends Controller
         ]);
     }
 
-    public function show(Request $request, string $orderNumber): Response
-    {
+    public function show(
+        Request $request,
+        string $orderNumber,
+        DigiflazzService $digiflazz,
+        PaymentGatewayService $paymentGateway,
+        ShopeePayQrisService $shopeePayQris,
+    ): Response {
         $order = Order::query()
             ->with(['game', 'product', 'payment'])
             ->where('order_number', $orderNumber)
             ->where('user_id', $request->user()->id)
             ->firstOrFail();
+
+        $order = $shopeePayQris->ensureOrderHasDynamicQris($order);
+
+        if ($order->payment_status === Order::PAYMENT_STATUS_PAID && $order->status === Order::STATUS_PROCESSING) {
+            $order = $digiflazz->syncOrderStatus($order);
+            $order->load(['game', 'product', 'payment']);
+        }
 
         return Inertia::render('orders/show', [
             'order' => [
@@ -291,12 +288,16 @@ class OrderController extends Controller
                 'payment_status' => $order->payment_status,
                 'payment_method' => $order->payment_method,
                 'target_user_id' => $order->target_user_id,
+                'target_nickname' => $order->target_nickname,
                 'quantity' => $order->quantity,
                 'total_amount' => (float) $order->total_amount,
                 'discount_amount' => (float) $order->discount_amount,
                 'final_amount' => (float) $order->final_amount,
                 'created_at' => $order->created_at,
                 'paid_at' => $order->paid_at,
+                'digiflazz_status' => $order->digiflazz_status,
+                'digiflazz_sn' => $order->digiflazz_sn,
+                'digiflazz_message' => $order->digiflazz_message,
                 'game' => $order->game ? [
                     'id' => $order->game->id,
                     'name' => $order->game->name,
@@ -317,160 +318,177 @@ class OrderController extends Controller
                     'metadata' => $order->payment->metadata,
                 ] : null,
             ],
+            'simulatorEnabled' => $paymentGateway->isSimulatorEnabled(),
         ]);
     }
 
-    public function wheel(Request $request, string $orderNumber): Response
-    {
+    public function status(
+        Request $request,
+        string $orderNumber,
+        DigiflazzService $digiflazz,
+        DanaPaymentService $dana,
+        ShopeePayQrisService $shopeePayQris,
+        PaymentGatewayService $paymentGateway,
+    ): JsonResponse {
         $order = Order::query()
+            ->with(['payment', 'product', 'game'])
             ->where('order_number', $orderNumber)
             ->where('user_id', $request->user()->id)
             ->firstOrFail();
 
-        $couponSystemReady = Schema::hasTable('coupons');
-        $coupon = null;
-        if ($couponSystemReady) {
-            $coupon = Coupon::query()
-                ->where('issued_for_order_id', $order->id)
-                ->where('user_id', $request->user()->id)
-                ->first();
-        }
+        $gatewayWarning = null;
+        $forceCheck = $request->boolean('force');
 
-        $segments = collect(range(3, 15))->map(fn (int $percent) => [
-            'percent' => $percent,
-        ])->values();
+        // Jika masih unpaid pada metode QRIS / ShopeePay, cek mutasi ShopeePay Partner otomatis
+        if (
+            $order->payment_status === Order::PAYMENT_STATUS_UNPAID
+            && $order->status === Order::STATUS_PENDING
+            && $shopeePayQris->isQrisMethod($order->payment_method)
+            && $shopeePayQris->isDetectorConfigured()
+            && ($forceCheck || !Cache::has("shopeepay:query_throttle:{$order->id}"))
+        ) {
+            Cache::put("shopeepay:query_throttle:{$order->id}", 1, now()->addSeconds(4));
+            $order = $shopeePayQris->ensureOrderHasDynamicQris($order);
+            $qrisCheck = $shopeePayQris->checkAndClaimOrderPayment($order);
 
-        return Inertia::render('orders/wheel', [
-            'orderNumber' => $order->order_number,
-            'segments' => $segments,
-            'couponSystemReady' => $couponSystemReady,
-            'coupon' => $coupon ? [
-                'code' => $coupon->code,
-                'discount_percent' => $coupon->discount_percent,
-                'expires_at' => $coupon->expires_at,
-            ] : null,
-            'spinResult' => null,
-        ]);
-    }
-
-    public function spinWheel(Request $request, string $orderNumber): Response
-    {
-        $order = Order::query()
-            ->where('order_number', $orderNumber)
-            ->where('user_id', $request->user()->id)
-            ->firstOrFail();
-
-        $couponSystemReady = Schema::hasTable('coupons');
-
-        $segments = collect(range(3, 15))->map(fn (int $percent) => [
-            'percent' => $percent,
-        ])->values();
-
-        if (!$couponSystemReady) {
-            return Inertia::render('orders/wheel', [
-                'orderNumber' => $order->order_number,
-                'segments' => $segments,
-                'couponSystemReady' => false,
-                'coupon' => null,
-                'spinResult' => null,
-            ]);
-        }
-
-        $existing = Coupon::query()
-            ->where('issued_for_order_id', $order->id)
-            ->where('user_id', $request->user()->id)
-            ->first();
-
-        if ($existing) {
-            $index = $segments->search(fn ($s) => $s['percent'] === (int) $existing->discount_percent);
-            $index = $index === false ? null : (int) $index;
-
-            return Inertia::render('orders/wheel', [
-                'orderNumber' => $order->order_number,
-                'segments' => $segments,
-                'couponSystemReady' => true,
-                'coupon' => [
-                    'code' => $existing->code,
-                    'discount_percent' => $existing->discount_percent,
-                    'expires_at' => $existing->expires_at,
-                ],
-                'spinResult' => [
-                    'segmentIndex' => $index,
-                    'discount_percent' => $existing->discount_percent,
-                    'code' => $existing->code,
-                ],
-            ]);
-        }
-
-        $percent = $this->drawCouponPercent();
-        $code = $this->generateCouponCode();
-
-        $coupon = Coupon::create([
-            'user_id' => $request->user()->id,
-            'issued_for_order_id' => $order->id,
-            'code' => $code,
-            'discount_percent' => $percent,
-            'is_redeemed' => false,
-            'expires_at' => now()->addDays(7),
-        ]);
-
-        $index = $segments->search(fn ($s) => $s['percent'] === (int) $coupon->discount_percent);
-        $index = $index === false ? null : (int) $index;
-
-        return Inertia::render('orders/wheel', [
-            'orderNumber' => $order->order_number,
-            'segments' => $segments,
-            'couponSystemReady' => true,
-            'coupon' => [
-                'code' => $coupon->code,
-                'discount_percent' => $coupon->discount_percent,
-                'expires_at' => $coupon->expires_at,
-            ],
-            'spinResult' => [
-                'segmentIndex' => $index,
-                'discount_percent' => $coupon->discount_percent,
-                'code' => $coupon->code,
-            ],
-        ]);
-    }
-
-    private function drawCouponPercent(): int
-    {
-        $weights = [
-            3 => 22,
-            4 => 20,
-            5 => 18,
-            6 => 16,
-            7 => 14,
-            8 => 12,
-            9 => 10,
-            10 => 8,
-            11 => 6,
-            12 => 4,
-            13 => 3,
-            14 => 2,
-            15 => 1,
-        ];
-
-        $total = array_sum($weights);
-        $roll = random_int(1, $total);
-
-        foreach ($weights as $percent => $weight) {
-            $roll -= $weight;
-            if ($roll <= 0) {
-                return (int) $percent;
+            if ($qrisCheck['paid'] ?? false) {
+                $paymentGateway->processGatewayCallback(
+                    $order->order_number,
+                    'success',
+                    $qrisCheck['reference'] ?? null,
+                    'shopeepay_qris',
+                );
+                $order->refresh()->load(['payment', 'product', 'game']);
+            } elseif ($qrisCheck['expired'] ?? false) {
+                $paymentGateway->processGatewayCallback(
+                    $order->order_number,
+                    'expired',
+                    null,
+                    'shopeepay_qris_expired',
+                );
+                $order->refresh()->load(['payment', 'product', 'game']);
+            } elseif (($qrisCheck['error'] ?? '') === 'AUTH_EXPIRED') {
+                $gatewayWarning = $qrisCheck['message'] ?? null;
             }
         }
 
-        return 3;
+        // Jika masih unpaid pada metode DANA, cek status aktif ke DANA Query Payment tiap 6 detik
+        if (
+            $order->payment_status === Order::PAYMENT_STATUS_UNPAID
+            && $order->status === Order::STATUS_PENDING
+            && $order->payment_method === 'dana'
+            && $dana->isConfigured()
+            && !empty($order->payment?->metadata['checkout_url'])
+            && !Cache::has("dana:query_throttle:{$order->id}")
+        ) {
+            Cache::put("dana:query_throttle:{$order->id}", 1, now()->addSeconds(6));
+            $qRes = $dana->queryPayment($order->order_number);
+            if (($qRes['latest_transaction_status'] ?? '') === '00') {
+                $paymentGateway->processGatewayCallback(
+                    $order->order_number,
+                    'success',
+                    $qRes['reference_no'] ?? null,
+                    'dana_query_status',
+                );
+                $order->refresh()->load(['payment', 'product', 'game']);
+            }
+        }
+
+        if ($order->payment_status === Order::PAYMENT_STATUS_PAID && $order->status === Order::STATUS_PROCESSING) {
+            $order = $digiflazz->syncOrderStatus($order);
+            $order->load(['payment']);
+        }
+
+        return response()->json([
+            'order_number' => $order->order_number,
+            'status' => $order->status,
+            'payment_status' => $order->payment_status,
+            'paid_at' => $order->paid_at,
+            'digiflazz_status' => $order->digiflazz_status,
+            'digiflazz_sn' => $order->digiflazz_sn,
+            'digiflazz_message' => $order->digiflazz_message,
+            'payment' => $order->payment ? [
+                'status' => $order->payment->status,
+                'payment_number' => $order->payment->payment_number,
+                'payment_reference' => $order->payment->payment_reference,
+                'amount' => (float) $order->payment->amount,
+                'paid_at' => $order->payment->paid_at,
+                'metadata' => $order->payment->metadata,
+            ] : null,
+            'gateway_warning' => $gatewayWarning,
+        ]);
     }
 
-    private function generateCouponCode(): string
-    {
-        do {
-            $code = 'GACHA-' . Str::upper(Str::random(8));
-        } while (Coupon::query()->where('code', $code)->exists());
+    public function simulatePayment(
+        Request $request,
+        string $orderNumber,
+        PaymentGatewayService $paymentGateway,
+    ): RedirectResponse {
+        abort_unless($paymentGateway->isSimulatorEnabled(), 403, 'Simulator Payment Gateway tidak aktif.');
 
-        return $code;
+        $validated = $request->validate([
+            'status' => ['required', 'in:success,failed,expired'],
+        ]);
+
+        $order = Order::query()
+            ->where('order_number', $orderNumber)
+            ->where('user_id', $request->user()->id)
+            ->firstOrFail();
+
+        $paymentGateway->processGatewayCallback(
+            $order->order_number,
+            $validated['status'],
+            'SIM-' . Str::upper(Str::random(10)),
+            'simulator',
+        );
+
+        return redirect()->route('orders.show', ['orderNumber' => $order->order_number]);
+    }
+
+    public function payDana(
+        Request $request,
+        string $orderNumber,
+        DanaPaymentService $dana,
+    ): RedirectResponse|\Symfony\Component\HttpFoundation\Response {
+        $order = Order::query()
+            ->with(['payment', 'product'])
+            ->where('order_number', $orderNumber)
+            ->where('user_id', $request->user()->id)
+            ->firstOrFail();
+
+        if ($order->payment_status !== Order::PAYMENT_STATUS_UNPAID) {
+            return redirect()->route('orders.show', ['orderNumber' => $order->order_number]);
+        }
+
+        $existingUrl = $order->payment?->metadata['checkout_url'] ?? null;
+        if (!empty($existingUrl)) {
+            return Inertia::location((string) $existingUrl);
+        }
+
+        $danaRes = $dana->createOrder($order);
+        if (!empty($danaRes['web_redirect_url']) && $order->payment) {
+            $meta = is_array($order->payment->metadata) ? $order->payment->metadata : [];
+            $meta['checkout_url'] = $danaRes['web_redirect_url'];
+            $meta['dana_response_code'] = $danaRes['response_code'];
+            $meta['dana_response_message'] = $danaRes['response_message'];
+
+            $order->payment->update([
+                'payment_reference' => $danaRes['reference_no'] ?? $order->payment->payment_reference,
+                'metadata' => $meta,
+            ]);
+
+            return Inertia::location((string) $danaRes['web_redirect_url']);
+        }
+
+        if ($order->payment) {
+            $meta = is_array($order->payment->metadata) ? $order->payment->metadata : [];
+            $meta['dana_response_code'] = $danaRes['response_code'];
+            $meta['dana_response_message'] = ($danaRes['response_code'] === '5005401')
+                ? 'Kredensial DANA Sandbox baru dibuat dan sedang proses aktivasi (~30 menit di sisi DANA). Silakan coba beberapa menit lagi.'
+                : ($danaRes['response_message'] ?? 'Gagal membuat sesi pembayaran DANA.');
+            $order->payment->update(['metadata' => $meta]);
+        }
+
+        return redirect()->route('orders.show', ['orderNumber' => $order->order_number]);
     }
 }

@@ -22,7 +22,7 @@ class GameTopUpSeeder extends Seeder
         ];
 
         foreach ($categories as $category) {
-            Category::create($category);
+            Category::updateOrCreate(['slug' => $category['slug']], $category);
         }
 
         $games = [
@@ -93,11 +93,11 @@ class GameTopUpSeeder extends Seeder
         ];
 
         foreach ($games as $game) {
-            Game::create($game);
+            Game::updateOrCreate(['slug' => $game['slug']], $game);
         }
 
         $products = [
-            // Mobile Legends Products
+            // Mobile Legends Products (Regular Diamonds + Diamond Pass & Bundle)
             ['game_id' => 1, 'name' => '86 Diamonds', 'slug' => '86-diamonds', 'description' => 'Paket 86 Diamonds untuk Mobile Legends', 'price' => 20000, 'original_price' => 22000, 'flash_sale_price' => 17500, 'is_flash_sale' => true, 'flash_sale_ends_at' => now()->addHours(12), 'package_type' => 'diamonds', 'game_currency_amount' => '86', 'bonus_amount' => '0', 'is_featured' => true],
             ['game_id' => 1, 'name' => '172 Diamonds', 'slug' => '172-diamonds', 'description' => 'Paket 172 Diamonds untuk Mobile Legends', 'price' => 40000, 'original_price' => 44000, 'package_type' => 'diamonds', 'game_currency_amount' => '172', 'bonus_amount' => '8', 'is_featured' => true],
             ['game_id' => 1, 'name' => '257 Diamonds', 'slug' => '257-diamonds', 'description' => 'Paket 257 Diamonds untuk Mobile Legends', 'price' => 60000, 'original_price' => 66000, 'package_type' => 'diamonds', 'game_currency_amount' => '257', 'bonus_amount' => '12', 'is_featured' => true],
@@ -106,40 +106,53 @@ class GameTopUpSeeder extends Seeder
             ['game_id' => 1, 'name' => '706 Diamonds', 'slug' => '706-diamonds', 'description' => 'Paket 706 Diamonds untuk Mobile Legends', 'price' => 165000, 'original_price' => 181500, 'package_type' => 'diamonds', 'game_currency_amount' => '706', 'bonus_amount' => '35', 'is_featured' => false],
             ['game_id' => 1, 'name' => '878 Diamonds', 'slug' => '878-diamonds', 'description' => 'Paket 878 Diamonds untuk Mobile Legends', 'price' => 205000, 'original_price' => 225500, 'package_type' => 'diamonds', 'game_currency_amount' => '878', 'bonus_amount' => '43', 'is_featured' => false],
             ['game_id' => 1, 'name' => '1412 Diamonds', 'slug' => '1412-diamonds', 'description' => 'Paket 1412 Diamonds untuk Mobile Legends', 'price' => 330000, 'original_price' => 363000, 'package_type' => 'diamonds', 'game_currency_amount' => '1412', 'bonus_amount' => '70', 'is_featured' => false],
+            ['game_id' => 1, 'name' => 'Weekly Elite Bundle', 'slug' => 'weekly-elite-bundle', 'description' => 'Weekly Elite Bundle Mobile Legends', 'price' => 17500, 'original_price' => null, 'package_type' => 'pass', 'game_currency_amount' => '1', 'bonus_amount' => '0', 'is_featured' => false],
+            ['game_id' => 1, 'name' => 'Weekly Diamond Pass', 'slug' => 'weekly-diamond-pass', 'description' => 'Weekly Diamond Pass Mobile Legends (Total 220 Diamonds selama 7 hari)', 'price' => 30000, 'original_price' => 33000, 'package_type' => 'pass', 'game_currency_amount' => '1', 'bonus_amount' => '0', 'is_featured' => false],
+            ['game_id' => 1, 'name' => 'Monthly Epic Bundle', 'slug' => 'monthly-epic-bundle', 'description' => 'Monthly Epic Bundle Mobile Legends', 'price' => 86000, 'original_price' => null, 'package_type' => 'pass', 'game_currency_amount' => '1', 'bonus_amount' => '0', 'is_featured' => false],
 
-            // Free Fire Products
-            ['game_id' => 2, 'name' => '50 UC', 'slug' => '50-uc', 'description' => 'Paket 50 UC untuk Free Fire', 'price' => 7000, 'original_price' => 8000, 'flash_sale_price' => 6000, 'is_flash_sale' => true, 'flash_sale_ends_at' => now()->addHours(6), 'package_type' => 'uc', 'game_currency_amount' => '50', 'bonus_amount' => '0', 'is_featured' => true],
-            ['game_id' => 2, 'name' => '100 UC', 'slug' => '100-uc', 'description' => 'Paket 100 UC untuk Free Fire', 'price' => 14000, 'original_price' => 16000, 'package_type' => 'uc', 'game_currency_amount' => '100', 'bonus_amount' => '5', 'is_featured' => true],
-            ['game_id' => 2, 'name' => '200 UC', 'slug' => '200-uc', 'description' => 'Paket 200 UC untuk Free Fire', 'price' => 28000, 'original_price' => 32000, 'package_type' => 'uc', 'game_currency_amount' => '200', 'bonus_amount' => '10', 'is_featured' => true],
-            ['game_id' => 2, 'name' => '500 UC', 'slug' => '500-uc', 'description' => 'Paket 500 UC untuk Free Fire', 'price' => 70000, 'original_price' => 80000, 'package_type' => 'uc', 'game_currency_amount' => '500', 'bonus_amount' => '25', 'is_featured' => false],
-            ['game_id' => 2, 'name' => '1000 UC', 'slug' => '1000-uc', 'description' => 'Paket 1000 UC untuk Free Fire', 'price' => 140000, 'original_price' => 160000, 'package_type' => 'uc', 'game_currency_amount' => '1000', 'bonus_amount' => '50', 'is_featured' => false],
+            // Free Fire Products (Regular Diamonds/UC + Pass & Membership)
+            ['game_id' => 2, 'name' => '50 Diamonds', 'slug' => '50-diamonds', 'description' => 'Paket 50 Diamonds untuk Free Fire', 'price' => 7000, 'original_price' => 8000, 'flash_sale_price' => 6000, 'is_flash_sale' => true, 'flash_sale_ends_at' => now()->addHours(6), 'package_type' => 'diamonds', 'game_currency_amount' => '50', 'bonus_amount' => '0', 'is_featured' => true],
+            ['game_id' => 2, 'name' => '100 Diamonds', 'slug' => '100-diamonds', 'description' => 'Paket 100 Diamonds untuk Free Fire', 'price' => 14000, 'original_price' => 16000, 'package_type' => 'diamonds', 'game_currency_amount' => '100', 'bonus_amount' => '5', 'is_featured' => true],
+            ['game_id' => 2, 'name' => '210 Diamonds', 'slug' => '210-diamonds', 'description' => 'Paket 210 Diamonds untuk Free Fire', 'price' => 28000, 'original_price' => 32000, 'package_type' => 'diamonds', 'game_currency_amount' => '210', 'bonus_amount' => '10', 'is_featured' => true],
+            ['game_id' => 2, 'name' => '500 Diamonds', 'slug' => '500-diamonds', 'description' => 'Paket 500 Diamonds untuk Free Fire', 'price' => 70000, 'original_price' => 80000, 'package_type' => 'diamonds', 'game_currency_amount' => '500', 'bonus_amount' => '25', 'is_featured' => false],
+            ['game_id' => 2, 'name' => '1000 Diamonds', 'slug' => '1000-diamonds', 'description' => 'Paket 1000 Diamonds untuk Free Fire', 'price' => 140000, 'original_price' => 160000, 'package_type' => 'diamonds', 'game_currency_amount' => '1000', 'bonus_amount' => '50', 'is_featured' => false],
+            ['game_id' => 2, 'name' => 'Member Mingguan Free Fire', 'slug' => 'member-mingguan-ff', 'description' => 'Weekly Membership Free Fire', 'price' => 30000, 'original_price' => 33000, 'package_type' => 'pass', 'game_currency_amount' => '1', 'bonus_amount' => '0', 'is_featured' => false],
+            ['game_id' => 2, 'name' => 'Booyah Pass Card', 'slug' => 'booyah-pass-card', 'description' => 'Booyah Pass Free Fire', 'price' => 45000, 'original_price' => 50000, 'package_type' => 'pass', 'game_currency_amount' => '1', 'bonus_amount' => '0', 'is_featured' => false],
 
-            // Genshin Impact Products
+            // Genshin Impact Products (Genesis Crystal + Welkin/Pass)
             ['game_id' => 3, 'name' => '60 Genesis Crystal', 'slug' => '60-genesis-crystal', 'description' => 'Paket 60 Genesis Crystal untuk Genshin Impact', 'price' => 12000, 'original_price' => 14000, 'package_type' => 'genesis_crystal', 'game_currency_amount' => '60', 'bonus_amount' => '0', 'is_featured' => true],
             ['game_id' => 3, 'name' => '300 Genesis Crystal', 'slug' => '300-genesis-crystal', 'description' => 'Paket 300 Genesis Crystal untuk Genshin Impact', 'price' => 60000, 'original_price' => 70000, 'package_type' => 'genesis_crystal', 'game_currency_amount' => '300', 'bonus_amount' => '30', 'is_featured' => true],
             ['game_id' => 3, 'name' => '980 Genesis Crystal', 'slug' => '980-genesis-crystal', 'description' => 'Paket 980 Genesis Crystal untuk Genshin Impact', 'price' => 195000, 'original_price' => 220000, 'package_type' => 'genesis_crystal', 'game_currency_amount' => '980', 'bonus_amount' => '110', 'is_featured' => false],
             ['game_id' => 3, 'name' => '3280 Genesis Crystal', 'slug' => '3280-genesis-crystal', 'description' => 'Paket 3280 Genesis Crystal untuk Genshin Impact', 'price' => 650000, 'original_price' => 750000, 'package_type' => 'genesis_crystal', 'game_currency_amount' => '3280', 'bonus_amount' => '400', 'is_featured' => false],
+            ['game_id' => 3, 'name' => 'Blessing of the Welkin Moon', 'slug' => 'blessing-of-the-welkin-moon', 'description' => 'Langganan 30 hari Blessing of the Welkin Moon Genshin Impact', 'price' => 62000, 'original_price' => 75000, 'package_type' => 'pass', 'game_currency_amount' => '1', 'bonus_amount' => '0', 'is_featured' => false],
         ];
 
         foreach ($products as $product) {
-            Product::create($product);
+            // Produk contoh tanpa SKU Digiflazz dinonaktifkan secara default agar aman di produksi
+            $product['is_active'] = false;
+            $product['is_flash_sale'] = false;
+            Product::updateOrCreate(
+                ['game_id' => $product['game_id'], 'slug' => $product['slug']],
+                $product,
+            );
         }
 
         $paymentMethods = [
-            ['name' => 'Bank BCA', 'code' => 'bca', 'type' => 'bank', 'account_number' => '1234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 10000, 'is_active' => true, 'sort_order' => 1],
-            ['name' => 'Bank BNI', 'code' => 'bni', 'type' => 'bank', 'account_number' => '0987654321', 'account_name' => 'PT TomSky Shop', 'min_amount' => 10000, 'is_active' => true, 'sort_order' => 2],
-            ['name' => 'Bank BRI', 'code' => 'bri', 'type' => 'bank', 'account_number' => '6789012345', 'account_name' => 'PT TomSky Shop', 'min_amount' => 10000, 'is_active' => true, 'sort_order' => 3],
-            ['name' => 'Bank Mandiri', 'code' => 'mandiri', 'type' => 'bank', 'account_number' => '2345678901', 'account_name' => 'PT TomSky Shop', 'min_amount' => 10000, 'is_active' => true, 'sort_order' => 4],
-            ['name' => 'GoPay', 'code' => 'gopay', 'type' => 'ewallet', 'account_number' => '081234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 5000, 'is_active' => true, 'sort_order' => 5],
-            ['name' => 'OVO', 'code' => 'ovo', 'type' => 'ewallet', 'account_number' => '081234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 5000, 'is_active' => true, 'sort_order' => 6],
-            ['name' => 'DANA', 'code' => 'dana', 'type' => 'ewallet', 'account_number' => '081234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 5000, 'is_active' => true, 'sort_order' => 7],
-            ['name' => 'ShopeePay', 'code' => 'shopeepay', 'type' => 'ewallet', 'account_number' => '081234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 5000, 'is_active' => true, 'sort_order' => 8],
-            ['name' => 'Telkomsel', 'code' => 'tsel', 'type' => 'pulsa', 'account_number' => '081234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 10000, 'is_active' => true, 'sort_order' => 9],
-            ['name' => 'XL', 'code' => 'xl', 'type' => 'pulsa', 'account_number' => '081234567890', 'account_name' => 'PT TomSky Shop', 'min_amount' => 10000, 'is_active' => true, 'sort_order' => 10],
+            ['name' => 'QRIS (ShopeePay / Semua E-Wallet & M-Banking)', 'code' => 'qris', 'type' => 'qris', 'account_number' => null, 'account_name' => 'ShopeePay Merchant QRIS', 'min_amount' => 1000, 'is_active' => true, 'sort_order' => 0],
+            ['name' => 'Bank BCA', 'code' => 'bca', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 1],
+            ['name' => 'Bank BNI', 'code' => 'bni', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 2],
+            ['name' => 'Bank BRI', 'code' => 'bri', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 3],
+            ['name' => 'Bank Mandiri', 'code' => 'mandiri', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 4],
+            ['name' => 'GoPay', 'code' => 'gopay', 'type' => 'ewallet', 'account_number' => null, 'account_name' => null, 'min_amount' => 5000, 'is_active' => false, 'sort_order' => 5],
+            ['name' => 'OVO', 'code' => 'ovo', 'type' => 'ewallet', 'account_number' => null, 'account_name' => null, 'min_amount' => 5000, 'is_active' => false, 'sort_order' => 6],
+            ['name' => 'DANA', 'code' => 'dana', 'type' => 'ewallet', 'account_number' => null, 'account_name' => null, 'min_amount' => 5000, 'is_active' => false, 'sort_order' => 7],
+            ['name' => 'ShopeePay', 'code' => 'shopeepay', 'type' => 'ewallet', 'account_number' => null, 'account_name' => null, 'min_amount' => 5000, 'is_active' => false, 'sort_order' => 8],
+            ['name' => 'Telkomsel', 'code' => 'tsel', 'type' => 'pulsa', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 9],
+            ['name' => 'XL', 'code' => 'xl', 'type' => 'pulsa', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 10],
         ];
 
         foreach ($paymentMethods as $method) {
-            PaymentMethod::create($method);
+            PaymentMethod::updateOrCreate(['code' => $method['code']], $method);
         }
 
         $promos = [
@@ -155,7 +168,7 @@ class GameTopUpSeeder extends Seeder
                 'used_count' => 0,
                 'start_date' => now(),
                 'end_date' => now()->addYear(),
-                'is_active' => true,
+                'is_active' => false,
             ],
             [
                 'code' => 'WELCOME',
@@ -169,7 +182,7 @@ class GameTopUpSeeder extends Seeder
                 'used_count' => 0,
                 'start_date' => now(),
                 'end_date' => now()->addYear(),
-                'is_active' => true,
+                'is_active' => false,
             ],
             [
                 'code' => 'HEMAT50',
@@ -183,12 +196,12 @@ class GameTopUpSeeder extends Seeder
                 'used_count' => 0,
                 'start_date' => now(),
                 'end_date' => now()->addYear(),
-                'is_active' => true,
+                'is_active' => false,
             ],
         ];
 
         foreach ($promos as $promo) {
-            Promo::create($promo);
+            Promo::updateOrCreate(['code' => $promo['code']], $promo);
         }
 
         $this->command->info('Game Top-Up seeder completed successfully!');

@@ -21,6 +21,7 @@ interface ProductFormData {
   game_id: number | null;
   name: string;
   slug: string;
+  buyer_sku_code: string;
   description: string;
   price: number | '';
   original_price: number | '' | null;
@@ -44,6 +45,8 @@ interface ProductEditData {
   game_id: number | null;
   name: string;
   slug: string;
+  buyer_sku_code: string | null;
+  digiflazz_base_price?: number | null;
   description: string | null;
   price: number;
   original_price: number | null;
@@ -81,6 +84,7 @@ export default function AdminProductsForm() {
     game_id: product?.game_id ?? (games[0]?.id ?? 0),
     name: product?.name ?? '',
     slug: product?.slug ?? '',
+    buyer_sku_code: product?.buyer_sku_code ?? '',
     description: product?.description ?? '',
     price: product?.price ?? '',
     original_price: product?.original_price ?? null,
@@ -195,16 +199,48 @@ export default function AdminProductsForm() {
                   {form.errors.slug && <div className="text-sm text-red-400">{form.errors.slug}</div>}
                 </div>
 
+                <div className="space-y-2">
+                  <Label htmlFor="buyer_sku_code">Kode SKU Digiflazz (opsional)</Label>
+                  <Input
+                    id="buyer_sku_code"
+                    placeholder="Contoh: ML86"
+                    value={form.data.buyer_sku_code}
+                    onChange={(e) => form.setData('buyer_sku_code', e.target.value)}
+                  />
+                  {form.errors.buyer_sku_code && <div className="text-sm text-red-400">{form.errors.buyer_sku_code}</div>}
+                </div>
+
                 {form.data.type === 'game_topup' && (
                   <>
                     <div className="space-y-2">
                       <Label htmlFor="package_type">Tipe Paket</Label>
                       <Input
                         id="package_type"
-                        placeholder="diamonds / uc / genesis_crystal"
+                        placeholder="diamonds / pass / uc / genesis_crystal"
                         value={form.data.package_type}
                         onChange={(e) => form.setData('package_type', e.target.value)}
                       />
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {['diamonds', 'pass', 'uc', 'genesis_crystal', 'vp', 'tokens', 'cp'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              form.setData('package_type', preset);
+                              if (preset === 'pass' && !form.data.game_currency_amount) {
+                                form.setData('game_currency_amount', '1');
+                              }
+                            }}
+                            className={`rounded-md border px-2 py-0.5 text-xs transition cursor-pointer ${
+                              form.data.package_type === preset
+                                ? 'border-blue-500 bg-blue-500/20 text-blue-300'
+                                : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
                       {form.errors.package_type && <div className="text-sm text-red-400">{form.errors.package_type}</div>}
                     </div>
 
@@ -246,13 +282,18 @@ export default function AdminProductsForm() {
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="price">Harga</Label>
+                  <Label htmlFor="price">Harga Jual (Rp)</Label>
                   <Input
                     id="price"
                     type="number"
                     value={form.data.price}
                     onChange={(e) => form.setData('price', e.target.value === '' ? '' : Number(e.target.value))}
                   />
+                  {product?.digiflazz_base_price !== null && product?.digiflazz_base_price !== undefined && (
+                    <div className="text-xs text-cyan-400">
+                      Harga Modal Digiflazz: Rp {product.digiflazz_base_price.toLocaleString('id-ID')}
+                    </div>
+                  )}
                   {form.errors.price && <div className="text-sm text-red-400">{form.errors.price}</div>}
                 </div>
 
