@@ -20,6 +20,12 @@ git push origin main
 
 ---
 
+### Deploy Preview Netlify
+
+Netlify hanya menjalankan proxy ke VPS dan menerbitkan `netlify-public`; aplikasi Laravel dan kredensialnya tetap berada di VPS. Pertahankan override kosong untuk `DB_PASSWORD`, `MAIL_PASSWORD`, dan `REDIS_PASSWORD` di bagian `[build.environment]` pada `netlify.toml`. Proxy tidak memakai variabel tersebut, dan nilai kosong mencegah pemindaian Netlify mencocokkan nilainya dengan isi repositori tanpa menonaktifkan pemindaian rahasia.
+
+Netlify membaca konfigurasi dari commit yang dibangun. Setelah perubahan `netlify.toml` masuk ke `main`, sinkronkan `develop` dengan `main` sebelum membuka Deploy Preview baru. Jika build proxy berhasil tetapi deploy berhenti dengan kode 2, periksa bagian pemindaian rahasia pada log sebelum mengubah perintah build.
+
 ## 2. Login SSH & Instalasi Otomatis di VPS (1 Perintah)
 
 1. Buka PowerShell / Terminal di komputer Anda, lalu login ke VPS menggunakan port SSH `20107`:
