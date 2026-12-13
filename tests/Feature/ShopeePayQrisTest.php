@@ -248,8 +248,8 @@ class ShopeePayQrisTest extends TestCase
     {
         $this->seed(\Database\Seeders\GameTopUpSeeder::class);
 
-        $activeCodes = PaymentMethod::query()->active()->pluck('code')->all();
-        $this->assertSame(['qris'], $activeCodes);
+        $activeCodes = PaymentMethod::query()->active()->orderBy('code')->pluck('code')->all();
+        $this->assertSame(['qris', 'wallet'], $activeCodes);
 
         // Dummy promos & dummy unlinked products from seeder must remain inactive in production
         $this->assertSame(0, \App\Models\Promo::query()->where('is_active', true)->count());

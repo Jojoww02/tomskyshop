@@ -14,16 +14,20 @@ class Order extends Model
     protected $fillable = [
         'order_number',
         'user_id',
+        'buyer_id',
         'game_id',
         'product_id',
         'target_user_id',
         'target_nickname',
+        'buyer_phone',
         'quantity',
         'total_amount',
         'discount_amount',
         'final_amount',
+        'sell_price_rupiah',
         'status',
         'payment_status',
+        'flow_status',
         'payment_method',
         'payment_proof_url',
         'digiflazz_ref_id',
@@ -32,15 +36,20 @@ class Order extends Model
         'digiflazz_sn',
         'digiflazz_message',
         'paid_at',
+        'refunded_at',
         'admin_notes',
+        'wa_notifications_sent',
     ];
 
     protected $casts = [
         'total_amount' => 'decimal:2',
         'discount_amount' => 'decimal:2',
         'final_amount' => 'decimal:2',
+        'sell_price_rupiah' => 'integer',
         'quantity' => 'integer',
         'paid_at' => 'datetime',
+        'refunded_at' => 'datetime',
+        'wa_notifications_sent' => 'array',
     ];
 
     const STATUS_PENDING = 'pending';
@@ -53,9 +62,22 @@ class Order extends Model
     const PAYMENT_STATUS_PAID = 'paid';
     const PAYMENT_STATUS_FAILED = 'failed';
 
+    const FLOW_WAITING_PAYMENT = 'WAITING_PAYMENT';
+    const FLOW_PAID = 'PAID';
+    const FLOW_PROCESSING_SUPPLIER = 'PROCESSING_SUPPLIER';
+    const FLOW_SUCCESS = 'SUCCESS';
+    const FLOW_FAILED_SUPPLIER = 'FAILED_SUPPLIER';
+    const FLOW_FAILED = 'FAILED';
+    const FLOW_REFUNDED = 'REFUNDED';
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function buyer(): BelongsTo
+    {
+        return $this->belongsTo(Buyer::class);
     }
 
     public function game(): BelongsTo

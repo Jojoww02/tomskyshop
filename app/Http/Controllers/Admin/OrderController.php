@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Services\FonnteService;
+use App\Services\WalletService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -127,41 +129,64 @@ class OrderController extends Controller
         ]);
     }
 
-    public function updateStatus(Request $request, Order $order): RedirectResponse
-    {
+    public function updateStatus(
+        Request $request,
+        Order $order,
+        WalletService $wallet,
+        FonnteService $fonnte,
+    ): RedirectResponse {
         $data = $request->validate([
             'status' => ['required', 'in:pending,processing,completed,failed,cancelled'],
             'admin_notes' => ['nullable', 'string'],
         ]);
 
+        $wasPaid = $order->payment_status === Order::PAYMENT_STATUS_PAID;
+
         $order->update([
             'status' => $data['status'],
-            'admin_notes' => $data['admin_notes'] ?? null,
+            'admin_notes' => $data['admin_notes'] ?? $order->admin_notes,
         ]);
 
         if ($data['status'] === Order::STATUS_COMPLETED) {
             $order->update([
                 'payment_status' => Order::PAYMENT_STATUS_PAID,
-                'paid_at' => now(),
+                'flow_status' => Order::FLOW_SUCCESS,
+                'paid_at' => $order->paid_at ?? now(),
             ]);
 
             if ($order->payment) {
                 $order->payment->update([
                     'status' => Payment::STATUS_SUCCESS,
-                    'paid_at' => now(),
+                    'paid_at' => $order->payment->paid_at ?? now(),
                 ]);
             }
+
+            $fonnte->notifyOrderFulfillmentResult($order->fresh() ?? $order, false);
         }
 
-        if ($data['status'] === Order::STATUS_FAILED) {
-            $order->update([
-                'payment_status' => Order::PAYMENT_STATUS_FAILED,
-            ]);
-
-            if ($order->payment) {
-                $order->payment->update([
-                    'status' => Payment::STATUS_FAILED,
+        if (in_array($data['status'], [Order::STATUS_FAILED, Order::STATUS_CANCELLED], true)) {
+            if ($wasPaid) {
+                $reason = 'Order dibatalkan/digagalkan oleh Admin'
+                    . (!empty($data['admin_notes']) ? ": {$data['admin_notes']}" : '');
+                $refund = $wallet->autoRefundOrderIfEligible(
+                    orderId: $order->id,
+                    reason: $reason,
+                    actorUserId: $request->user()?->id,
+                    ip: $request->ip(),
+                    userAgent: $request->userAgent(),
+                );
+                $fonnte->notifyOrderFulfillmentResult($order->fresh() ?? $order, (bool) ($refund['refunded'] ?? false));
+            } else {
+                $order->update([
+                    'payment_status' => Order::PAYMENT_STATUS_FAILED,
+                    'flow_status' => Order::FLOW_FAILED,
                 ]);
+
+                if ($order->payment) {
+                    $order->payment->update([
+                        'status' => Payment::STATUS_FAILED,
+                    ]);
+                }
             }
         }
 

@@ -114,6 +114,37 @@ export default function Register() {
                         {processing && <LoaderCircle className="h-4 w-4 animate-spin" />}
                         Buat Akun
                     </Button>
+
+                    <div className="relative flex items-center py-1">
+                        <div className="flex-grow border-t border-[#2a2d39]" />
+                        <span className="mx-3 flex-shrink text-xs uppercase tracking-wider text-[#8a8f9e]">atau</span>
+                        <div className="flex-grow border-t border-[#2a2d39]" />
+                    </div>
+
+                    <a
+                        href="/auth/google/redirect"
+                        className="inline-flex h-10 w-full items-center justify-center gap-2.5 rounded-md border border-[#2a2d39] bg-[#232631] px-4 py-2 text-sm font-semibold text-white transition hover:border-blue-500 hover:bg-[#2a2d39]"
+                    >
+                        <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                fill="#EA4335"
+                                d="M12 10.2v3.9h5.5c-.24 1.26-.97 2.33-2.06 3.05l3.33 2.58c1.94-1.79 3.06-4.43 3.06-7.56 0-.73-.07-1.43-.19-2.1H12z"
+                            />
+                            <path
+                                fill="#34A853"
+                                d="M12 22c2.77 0 5.1-.92 6.8-2.49l-3.33-2.58c-.92.62-2.1.99-3.47.99-2.67 0-4.93-1.8-5.74-4.22l-3.44 2.66C4.52 19.75 7.98 22 12 22z"
+                            />
+                            <path
+                                fill="#FBBC05"
+                                d="M6.26 13.7A5.99 5.99 0 0 1 5.94 12c0-.59.11-1.16.32-1.7L2.82 7.64A9.98 9.98 0 0 0 2 12c0 1.61.39 3.13 1.08 4.47l3.18-2.77z"
+                            />
+                            <path
+                                fill="#4285F4"
+                                d="M12 5.98c1.51 0 2.86.52 3.93 1.54l2.94-2.94C17.09 2.91 14.77 2 12 2 7.98 2 4.52 4.25 2.82 7.64l3.44 2.66C7.07 7.78 9.33 5.98 12 5.98z"
+                            />
+                        </svg>
+                        Daftar & Masuk dengan Google
+                    </a>
                 </div>
 
                 <div className="text-[#8a8f9e] text-center text-sm">

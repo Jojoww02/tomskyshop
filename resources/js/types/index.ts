@@ -1,7 +1,15 @@
 import { LucideIcon } from 'lucide-react';
 
+export interface BuyerSessionInfo {
+    id: number;
+    balance: number;
+    phone?: string | null;
+    status: string;
+}
+
 export interface Auth {
     user: User | null;
+    buyer?: BuyerSessionInfo | null;
 }
 
 export interface BreadcrumbItem {
@@ -25,6 +33,10 @@ export interface SharedData {
     name: string;
     quote: { message: string; author: string };
     auth: Auth;
+    flash?: {
+        success?: string | null;
+        error?: string | null;
+    };
     [key: string]: unknown;
 }
 

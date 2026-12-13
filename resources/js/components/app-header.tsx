@@ -10,7 +10,7 @@ import { buildCatalogGames, matchesGameQuery, type SearchableGameItem } from '@/
 import { cn } from '@/lib/utils';
 import { type BreadcrumbItem, type NavItem, type SharedData } from '@/types';
 import { Link, router, usePage } from '@inertiajs/react';
-import { ArrowRight, Gamepad2, History, LayoutGrid, Search, X } from 'lucide-react';
+import { ArrowRight, Gamepad2, History, LayoutGrid, Search, Wallet, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import AppLogo from './app-logo';
 
@@ -33,6 +33,10 @@ const adminNavItems: NavItem[] = [
     url: '/admin/promos',
   },
   {
+    title: 'Wallet & Deposit',
+    url: '/admin/wallet',
+  },
+  {
     title: 'QRIS ShopeePay',
     url: '/admin/qris',
   },
@@ -43,6 +47,11 @@ const userNavItems: NavItem[] = [
     title: 'Beranda',
     url: '/',
     icon: Gamepad2,
+  },
+  {
+    title: 'Wallet & Gift Card',
+    url: '/wallet',
+    icon: Wallet,
   },
   {
     title: 'Riwayat',
@@ -263,6 +272,23 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
               >
                 {isMobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
               </Button>
+            )}
+
+            {user && !isAdmin && (
+              <Link
+                href="/wallet"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+                title="Saldo Wallet Anda"
+              >
+                <Wallet className="h-3.5 w-3.5 text-emerald-400" />
+                <span>
+                  {new Intl.NumberFormat('id-ID', {
+                    style: 'currency',
+                    currency: 'IDR',
+                    maximumFractionDigits: 0,
+                  }).format(Number(auth?.buyer?.balance ?? 0))}
+                </span>
+              </Link>
             )}
 
             {user ? (

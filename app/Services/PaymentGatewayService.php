@@ -17,6 +17,8 @@ class PaymentGatewayService
         protected DigiflazzService $digiflazz,
         protected DanaPaymentService $dana,
         protected ShopeePayQrisService $shopeePayQris,
+        protected WalletService $wallet,
+        protected FonnteService $fonnte,
     ) {
     }
 
@@ -153,6 +155,7 @@ class PaymentGatewayService
 
                 $order->update([
                     'payment_status' => Order::PAYMENT_STATUS_PAID,
+                    'flow_status' => Order::FLOW_PROCESSING_SUPPLIER,
                     'paid_at' => $paidAt,
                     'status' => Order::STATUS_PROCESSING,
                     'admin_notes' => "AUTO: Payment Gateway confirmed ({$source}: {$ref})",
@@ -198,6 +201,7 @@ class PaymentGatewayService
                     $order->update([
                         'status' => $normalizedStatus === 'expired' ? Order::STATUS_CANCELLED : Order::STATUS_FAILED,
                         'payment_status' => Order::PAYMENT_STATUS_FAILED,
+                        'flow_status' => Order::FLOW_FAILED,
                         'admin_notes' => "AUTO: Payment {$normalizedStatus} ({$source})",
                     ]);
                 }
@@ -208,14 +212,9 @@ class PaymentGatewayService
 
         $fulfillment = null;
         if ($shouldFulfill) {
-            $order->load(['product', 'game']);
-            if (!empty($order->product?->buyer_sku_code)) {
-                $fulfillment = $this->digiflazz->fulfillOrder($order);
-            } else {
-                $order->update([
-                    'status' => Order::STATUS_COMPLETED,
-                ]);
-            }
+            // Titik 2 WA Fonnte: Pembayaran diterima
+            $this->fonnte->notifyOrderPaid($order);
+            $fulfillment = $this->executeSupplierFulfillment($order);
             $order->refresh();
         }
 
@@ -225,5 +224,41 @@ class PaymentGatewayService
             'order' => $order->load(['payment', 'product', 'game']),
             'fulfillment' => $fulfillment,
         ];
+    }
+
+    /**
+     * Eksekusi order yang sudah lunas (baik via Saldo Wallet maupun QRIS/DANA/Payment Gateway) ke supplier Digiflazz,
+     * lengkap dengan Auto-Refund Idempoten (Flow D) bila gagal & Notifikasi WA Fonnte Titik 3.
+     */
+    public function executeSupplierFulfillment(Order $order): ?array
+    {
+        $order->load(['product', 'game']);
+        $fulfillment = null;
+
+        if (!empty($order->product?->buyer_sku_code)) {
+            $fulfillment = $this->digiflazz->fulfillOrder($order);
+            $order->refresh();
+
+            if ($order->status === Order::STATUS_COMPLETED) {
+                $order->update(['flow_status' => Order::FLOW_SUCCESS]);
+                $this->fonnte->notifyOrderFulfillmentResult($order->fresh() ?? $order, false);
+            } elseif ($order->status === Order::STATUS_FAILED) {
+                $reason = 'Gagal saat pemrosesan ke supplier Digiflazz'
+                    . ($order->digiflazz_message ? ": {$order->digiflazz_message}" : '');
+                $refund = $this->wallet->autoRefundOrderIfEligible($order->id, $reason);
+                $freshOrder = $order->fresh() ?? $order;
+                $this->fonnte->notifyOrderFulfillmentResult($freshOrder, (bool) ($refund['refunded'] ?? false));
+            } else {
+                $order->update(['flow_status' => Order::FLOW_PROCESSING_SUPPLIER]);
+            }
+        } else {
+            $order->update([
+                'status' => Order::STATUS_COMPLETED,
+                'flow_status' => Order::FLOW_SUCCESS,
+            ]);
+            $this->fonnte->notifyOrderFulfillmentResult($order->fresh() ?? $order, false);
+        }
+
+        return $fulfillment;
     }
 }
