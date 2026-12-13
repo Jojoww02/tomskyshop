@@ -6,18 +6,46 @@ use App\Http\Controllers\Controller;
 use App\Models\Game;
 use App\Models\Order;
 use App\Services\DigiflazzService;
+use App\Services\FonnteService;
+use App\Services\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class DigiflazzController extends Controller
 {
-    public function __construct(protected DigiflazzService $digiflazz)
-    {
+    public function __construct(
+        protected DigiflazzService $digiflazz,
+        protected WalletService $wallet,
+        protected FonnteService $fonnte,
+    ) {
     }
 
     public function saldo(): JsonResponse
     {
         return response()->json($this->digiflazz->cekSaldo());
+    }
+
+    public function deposit(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'amount' => ['required', 'integer', 'min:200000'],
+            'bank' => ['required', 'string', 'in:BCA,MANDIRI,BRI,BNI,bca,mandiri,bri,bni'],
+            'owner_name' => ['required', 'string', 'min:3', 'max:150'],
+        ]);
+
+        $ticket = $this->wallet->requestDigiflazzDepositTicket(
+            admin: $request->user(),
+            amount: (int) $validated['amount'],
+            bank: $validated['bank'],
+            ownerName: $validated['owner_name'],
+            ip: $request->ip(),
+            userAgent: $request->userAgent(),
+        );
+
+        return response()->json([
+            'ok' => true,
+            'ticket' => $ticket,
+        ]);
     }
 
     public function priceList(Request $request): JsonResponse
@@ -143,14 +171,35 @@ class DigiflazzController extends Controller
             default => Order::STATUS_PROCESSING,
         };
 
+        $nextFlowStatus = match ($orderStatus) {
+            Order::STATUS_COMPLETED => Order::FLOW_SUCCESS,
+            Order::STATUS_FAILED => $order->flow_status === Order::FLOW_REFUNDED
+                ? Order::FLOW_REFUNDED
+                : Order::FLOW_FAILED_SUPPLIER,
+            default => Order::FLOW_PROCESSING_SUPPLIER,
+        };
+
         $order->update([
             'status' => $orderStatus,
+            'flow_status' => $nextFlowStatus,
             'digiflazz_status' => $dfStatus !== '' ? $dfStatus : $order->digiflazz_status,
             'digiflazz_rc' => isset($data['rc']) ? (string) $data['rc'] : $order->digiflazz_rc,
             'digiflazz_sn' => !empty($data['sn']) ? (string) $data['sn'] : $order->digiflazz_sn,
             'digiflazz_message' => isset($data['message']) ? (string) $data['message'] : $order->digiflazz_message,
         ]);
 
-        return response()->json(['ok' => true]);
+        $autoRefunded = false;
+        if ($orderStatus === Order::STATUS_FAILED) {
+            $reason = 'Webhook Digiflazz melaporkan status Gagal'
+                . (!empty($data['message']) ? ': ' . (string) $data['message'] : '');
+            $refund = $this->wallet->autoRefundOrderIfEligible($order->id, $reason);
+            $autoRefunded = (bool) ($refund['refunded'] ?? false);
+        }
+
+        if (in_array($orderStatus, [Order::STATUS_COMPLETED, Order::STATUS_FAILED], true)) {
+            $this->fonnte->notifyOrderFulfillmentResult($order->fresh() ?? $order, $autoRefunded);
+        }
+
+        return response()->json(['ok' => true, 'auto_refunded' => $autoRefunded]);
     }
 }

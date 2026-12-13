@@ -4,9 +4,11 @@ use App\Http\Controllers\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PromoController as AdminPromoController;
 use App\Http\Controllers\Admin\QrisSettingController as AdminQrisSettingController;
+use App\Http\Controllers\Admin\WalletManagementController as AdminWalletManagementController;
 use App\Http\Controllers\Api\DanaController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\WalletController;
 use App\Services\DigiflazzService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -243,6 +245,12 @@ Route::middleware(['auth'])->group(function () {
     Route::get('orders/{orderNumber}/status', [OrderController::class, 'status'])->name('orders.status');
     Route::post('orders/{orderNumber}/pay-dana', [OrderController::class, 'payDana'])->name('orders.pay-dana');
     Route::post('orders/{orderNumber}/simulate-payment', [OrderController::class, 'simulatePayment'])->name('orders.simulate-payment');
+
+    Route::get('wallet', [WalletController::class, 'index'])->name('wallet.index');
+    Route::post('wallet/deposits', [WalletController::class, 'storeDeposit'])->name('wallet.deposits.store');
+    Route::post('wallet/deposits/{deposit}/proof', [WalletController::class, 'updateDepositProof'])->name('wallet.deposits.proof');
+    Route::post('wallet/gift-cards/redeem', [WalletController::class, 'redeemGiftCard'])->name('wallet.gift-cards.redeem');
+    Route::post('wallet/phone', [WalletController::class, 'updatePhone'])->name('wallet.phone.update');
 });
 
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
@@ -316,6 +324,16 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/qris', [AdminQrisSettingController::class, 'update'])->name('qris.update');
     Route::post('/qris/test-token', [AdminQrisSettingController::class, 'testToken'])->name('qris.test-token');
     Route::post('/qris/preview-dynamic', [AdminQrisSettingController::class, 'previewDynamic'])->name('qris.preview-dynamic');
+
+    Route::get('/wallet', [AdminWalletManagementController::class, 'index'])->name('wallet.index');
+    Route::post('/wallet/deposits/{deposit}/approve', [AdminWalletManagementController::class, 'approveDeposit'])->name('wallet.deposits.approve');
+    Route::post('/wallet/deposits/{deposit}/reject', [AdminWalletManagementController::class, 'rejectDeposit'])->name('wallet.deposits.reject');
+    Route::post('/wallet/digiflazz/cek-saldo', [AdminWalletManagementController::class, 'checkDigiflazzSaldo'])->name('wallet.digiflazz.saldo');
+    Route::post('/wallet/digiflazz/deposit', [AdminWalletManagementController::class, 'requestDigiflazzDeposit'])->name('wallet.digiflazz.deposit');
+    Route::post('/wallet/gift-cards', [AdminWalletManagementController::class, 'storeGiftCards'])->name('wallet.gift-cards.store');
+    Route::post('/wallet/gift-cards/{giftCard}/void', [AdminWalletManagementController::class, 'voidGiftCard'])->name('wallet.gift-cards.void');
+    Route::post('/wallet/buyers/{buyer}/adjust', [AdminWalletManagementController::class, 'adjustBuyerBalance'])->name('wallet.buyers.adjust');
+    Route::post('/wallet/fonnte/test', [AdminWalletManagementController::class, 'sendFonnteTest'])->name('wallet.fonnte.test');
 });
 
 require __DIR__.'/settings.php';

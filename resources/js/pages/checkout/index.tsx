@@ -37,6 +37,13 @@ interface PaymentMethodOption {
   max_amount: number | null;
 }
 
+interface BuyerWalletCheckout {
+  id: number;
+  balance: number;
+  phone?: string | null;
+  status: string;
+}
+
 type CheckoutPageProps = PageProps<{
   product: ProductCheckout;
   game: GameCheckout | null;
@@ -49,6 +56,7 @@ type CheckoutPageProps = PageProps<{
     total_amount: number;
   };
   paymentMethods: PaymentMethodOption[];
+  buyerWallet?: BuyerWalletCheckout | null;
 }>;
 
 function formatRupiah(value: number) {
@@ -56,15 +64,27 @@ function formatRupiah(value: number) {
 }
 
 export default function CheckoutIndex() {
-  const { product, game, target_user_id, target_nickname, account_verified, quantity, pricing, paymentMethods } = usePage<CheckoutPageProps>().props;
+  const { product, game, target_user_id, target_nickname, account_verified, quantity, pricing, paymentMethods, buyerWallet } =
+    usePage<CheckoutPageProps>().props;
+
+  const walletBalance = Number(buyerWallet?.balance ?? 0);
+  const defaultMethod =
+    paymentMethods.find((m) => m.code === 'wallet' && walletBalance >= pricing.total_amount)?.code ??
+    paymentMethods.find((m) => m.code !== 'wallet')?.code ??
+    paymentMethods[0]?.code ??
+    '';
 
   const form = useForm({
     product_id: product.id,
     target_user_id,
     quantity,
-    payment_method: paymentMethods[0]?.code ?? '',
+    payment_method: defaultMethod,
     discount_code: '',
+    buyer_phone: buyerWallet?.phone ?? '',
   });
+
+  const estimatedTotal = Math.round(pricing.unit_price) * form.data.quantity;
+  const walletInsufficient = form.data.payment_method === 'wallet' && walletBalance < estimatedTotal;
 
   return (
     <AppLayout
@@ -156,8 +176,28 @@ export default function CheckoutIndex() {
                     </div>
                   </div>
 
+                  <div className="space-y-2">
+                    <Label htmlFor="buyer_phone" className="text-white">Nomor WhatsApp (Notifikasi Status Order)</Label>
+                    <Input
+                      id="buyer_phone"
+                      placeholder="Contoh: 081234567890"
+                      value={form.data.buyer_phone}
+                      onChange={(e) => form.setData('buyer_phone', e.target.value)}
+                      className="bg-[#1a1c23] border-[#2a2d39] text-white placeholder:text-[#8a8f9e] focus:border-blue-500"
+                    />
+                    <div className="text-xs text-[#8a8f9e]">
+                      Invoice, konfirmasi pembayaran, dan status pengiriman diamond akan dikirim otomatis ke WhatsApp ini.
+                    </div>
+                    {form.errors.buyer_phone && <div className="text-sm text-red-400">{form.errors.buyer_phone}</div>}
+                  </div>
+
                   <div className="space-y-3">
-                    <Label className="text-white">Metode Pembayaran</Label>
+                    <div className="flex items-center justify-between">
+                      <Label className="text-white">Metode Pembayaran</Label>
+                      <Link href="/wallet" className="text-xs font-medium text-emerald-400 hover:text-emerald-300">
+                        + Isi Saldo / Klaim Gift Card
+                      </Link>
+                    </div>
                     <div className="grid gap-3">
                       {paymentMethods.map((m) => (
                         <button
@@ -171,9 +211,26 @@ export default function CheckoutIndex() {
                           }`}
                         >
                           <div>
-                            <div className="font-medium text-white">{m.name}</div>
+                            <div className="flex items-center gap-2 font-medium text-white">
+                              <span>{m.name}</span>
+                              {m.code === 'wallet' && (
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                    walletBalance >= estimatedTotal
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                  }`}
+                                >
+                                  Saldo: {formatRupiah(walletBalance)}
+                                </span>
+                              )}
+                            </div>
                             <div className="mt-1 text-xs text-[#8a8f9e]">
-                              {m.code === 'qris' ? (
+                              {m.code === 'wallet' ? (
+                                walletBalance >= estimatedTotal
+                                  ? 'Potong saldo instan & langsung proses ke akun game tanpa menunggu'
+                                  : 'Saldo belum mencukupi untuk nominal ini — silakan isi saldo atau gunakan QRIS'
+                              ) : m.code === 'qris' ? (
                                 'Mendukung ShopeePay, GoPay, DANA, OVO, & semua Mobile Banking (Verifikasi Otomatis)'
                               ) : (
                                 <>
@@ -187,6 +244,15 @@ export default function CheckoutIndex() {
                         </button>
                       ))}
                     </div>
+                    {walletInsufficient && !form.data.discount_code && (
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                        Saldo Wallet Anda ({formatRupiah(walletBalance)}) kurang dari total belanja ({formatRupiah(estimatedTotal)}).{' '}
+                        <Link href="/wallet" className="font-semibold underline text-white">
+                          Isi saldo di sini
+                        </Link>{' '}
+                        atau pilih metode QRIS.
+                      </div>
+                    )}
                     {form.errors.payment_method && <div className="text-sm text-red-400">{form.errors.payment_method}</div>}
                   </div>
 
@@ -204,14 +270,18 @@ export default function CheckoutIndex() {
 
                   <div className="flex items-center justify-end">
                     <Button
-                      disabled={form.processing || !product.in_stock || !form.data.payment_method}
+                      disabled={form.processing || !product.in_stock || !form.data.payment_method || (walletInsufficient && !form.data.discount_code)}
                       className="bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-[#3b82f6] hover:to-[#60a5fa] text-white"
                       onClick={(e) => {
                         e.preventDefault();
                         form.post('/orders');
                       }}
                     >
-                      Buat Order
+                      {form.processing
+                        ? 'Memproses...'
+                        : form.data.payment_method === 'wallet'
+                          ? 'Bayar Sekarang dengan Saldo Wallet'
+                          : 'Buat Order'}
                     </Button>
                   </div>
                 </div>
