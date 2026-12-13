@@ -1,71 +1,26 @@
 # syntax=docker/dockerfile:1
+# ==============================================================================
+# TomSkyShop — Render HTTPS Reverse Proxy -> VPS Production (185.205.222.51:30000)
+# ==============================================================================
+# Meneruskan seluruh request https://tomskyshop.onrender.com secara transparan
+# ke server VPS TomSkyShop (Database PostgreSQL terbaru, Whitelist IP Digiflazz,
+# ShopeePay QRIS Detector, Sistem Wallet, Fonnte WA, & Google SSO).
+# Build di Render sangat ringan (~10 detik).
+# ==============================================================================
+FROM nginx:1.27-alpine
 
-########################################
-# Stage 1 - Build React / Inertia (Vite) assets
-########################################
-FROM node:22-bookworm-slim AS assets
+RUN apk add --no-cache gettext
 
-WORKDIR /app
+RUN rm -f /etc/nginx/conf.d/default.conf \
+    && mkdir -p /etc/nginx/templates
 
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+COPY docker/render-proxy.conf.template /etc/nginx/templates/render-proxy.conf.template
+COPY docker/start-render-proxy.sh /usr/local/bin/start-render-proxy.sh
 
-COPY . .
-RUN npm run build
-
-########################################
-# Stage 2 - Install PHP (Composer) dependencies
-# Gunakan php:8.3-cli + copy binary Composer agar
-# composer berjalan di atas PHP 8.3 (sesuai runtime)
-########################################
-FROM php:8.3-cli AS vendor
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        unzip \
-        git \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
-WORKDIR /app
-
-COPY composer.json composer.lock ./
-RUN composer install \
-        --no-dev \
-        --no-interaction \
-        --no-scripts \
-        --prefer-dist \
-        --optimize-autoloader
-
-########################################
-# Stage 3 - Runtime (Apache + PHP 8.3)
-########################################
-FROM php:8.3-apache
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        libpq-dev \
-        unzip \
-    && docker-php-ext-install pdo pdo_pgsql pgsql bcmath opcache \
-    && a2enmod rewrite \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN sed -ri 's!/var/www/html!/var/www/html/public!g' /etc/apache2/sites-available/000-default.conf \
-    && sed -ri 's!<Directory /var/www/>!<Directory /var/www/html/public>!g' /etc/apache2/apache2.conf \
-    && sed -ri 's!AllowOverride None!AllowOverride All!g' /etc/apache2/apache2.conf
-
-WORKDIR /var/www/html
-
-COPY . .
-
-COPY --from=vendor /app/vendor ./vendor
-COPY --from=assets /app/public/build ./public/build
-
-COPY docker/start.sh /usr/local/bin/start.sh
-RUN chmod +x /usr/local/bin/start.sh \
-    && chown -R www-data:www-data storage bootstrap/cache \
-    && chmod -R 775 storage bootstrap/cache
+RUN sed -i 's/\r$//' /etc/nginx/templates/render-proxy.conf.template \
+    && sed -i 's/\r$//' /usr/local/bin/start-render-proxy.sh \
+    && chmod +x /usr/local/bin/start-render-proxy.sh
 
 EXPOSE 10000
 
-CMD ["/usr/local/bin/start.sh"]
+CMD ["/usr/local/bin/start-render-proxy.sh"]
