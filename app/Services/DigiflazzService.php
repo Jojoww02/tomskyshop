@@ -45,6 +45,39 @@ class DigiflazzService
         ]);
     }
 
+    /**
+     * Ambil nominal saldo deposit Digiflazz dalam integer Rupiah bulat, atau null bila belum terkonfigurasi/gagal.
+     */
+    public function getSaldoRupiah(): ?int
+    {
+        if ($this->username === '' || $this->apiKey === '') {
+            return null;
+        }
+
+        $res = $this->cekSaldo();
+        $deposit = $res['data']['data']['deposit'] ?? null;
+
+        return is_numeric($deposit) ? (int) round((float) $deposit) : null;
+    }
+
+    /**
+     * Request tiket deposit saldo supplier ke API Digiflazz (/v1/deposit)
+     * Sesuai dokumentasi resmi: https://developer.digiflazz.com/api/buyer/persiapan/ & /api/buyer/deposit/
+     * sign = md5(username + apiKey + "deposit")
+     */
+    public function requestDeposit(int $amount, string $bank, string $ownerName): array
+    {
+        $normalizedBank = strtoupper(trim($bank));
+
+        return $this->post('/deposit', [
+            'username' => $this->username,
+            'amount' => $amount,
+            'Bank' => $normalizedBank,
+            'owner_name' => trim($ownerName),
+            'sign' => $this->sign('deposit'),
+        ]);
+    }
+
     public function priceList(
         string $code = '',
         ?string $brand = null,
@@ -775,8 +808,17 @@ class DigiflazzService
             default => Order::STATUS_PROCESSING,
         };
 
+        $nextFlowStatus = match ($nextStatus) {
+            Order::STATUS_COMPLETED => Order::FLOW_SUCCESS,
+            Order::STATUS_FAILED => $order->flow_status === Order::FLOW_REFUNDED
+                ? Order::FLOW_REFUNDED
+                : Order::FLOW_FAILED_SUPPLIER,
+            default => Order::FLOW_PROCESSING_SUPPLIER,
+        };
+
         $order->update([
             'status' => $nextStatus,
+            'flow_status' => $nextFlowStatus,
             'digiflazz_ref_id' => $refId,
             'digiflazz_status' => $dfStatus,
             'digiflazz_rc' => $rc !== '' ? $rc : $order->digiflazz_rc,
@@ -784,7 +826,19 @@ class DigiflazzService
             'digiflazz_message' => $message !== '' ? $message : $order->digiflazz_message,
         ]);
 
-        return $order->fresh() ?? $order;
+        $autoRefunded = false;
+        if ($nextStatus === Order::STATUS_FAILED) {
+            $reason = 'Sinkronisasi status Digiflazz Gagal' . ($message !== '' ? ": {$message}" : '');
+            $refund = app(WalletService::class)->autoRefundOrderIfEligible($order->id, $reason);
+            $autoRefunded = (bool) ($refund['refunded'] ?? false);
+        }
+
+        $freshOrder = $order->fresh() ?? $order;
+        if (in_array($nextStatus, [Order::STATUS_COMPLETED, Order::STATUS_FAILED], true)) {
+            app(FonnteService::class)->notifyOrderFulfillmentResult($freshOrder, $autoRefunded);
+        }
+
+        return $freshOrder;
     }
 
     /**
