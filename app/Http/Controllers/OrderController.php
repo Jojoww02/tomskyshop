@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Buyer;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Payment;
@@ -11,8 +12,10 @@ use App\Models\Promo;
 use App\Models\PromoUsage;
 use App\Services\DanaPaymentService;
 use App\Services\DigiflazzService;
+use App\Services\FonnteService;
 use App\Services\PaymentGatewayService;
 use App\Services\ShopeePayQrisService;
+use App\Services\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,8 +58,9 @@ class OrderController extends Controller
         }
 
         $quantity = (int) ($data['quantity'] ?? 1);
-        $unitPrice = $product->getEffectivePrice();
+        $unitPrice = (int) round((float) $product->getEffectivePrice());
         $totalAmount = $unitPrice * $quantity;
+        $buyer = $request->user() ? Buyer::resolveForUser($request->user()) : null;
 
         $paymentMethods = PaymentMethod::query()
             ->active()
@@ -98,26 +102,66 @@ class OrderController extends Controller
             'account_verified' => $verifiedAccount !== null,
             'quantity' => $quantity,
             'pricing' => [
-                'unit_price' => (float) $unitPrice,
-                'total_amount' => (float) $totalAmount,
+                'unit_price' => $unitPrice,
+                'total_amount' => $totalAmount,
             ],
             'paymentMethods' => $paymentMethods,
+            'buyerWallet' => $buyer ? [
+                'id' => $buyer->id,
+                'balance' => (int) $buyer->balance,
+                'phone' => $buyer->phone ?: $request->user()?->phone,
+                'status' => $buyer->status,
+            ] : null,
         ]);
     }
 
-    public function store(Request $request, DigiflazzService $digiflazz, PaymentGatewayService $paymentGateway)
-    {
+    public function store(
+        Request $request,
+        DigiflazzService $digiflazz,
+        PaymentGatewayService $paymentGateway,
+        WalletService $wallet,
+        FonnteService $fonnte,
+    ) {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
             'target_user_id' => ['required', 'string', 'max:100'],
             'quantity' => ['required', 'integer', 'min:1', 'max:10'],
             'payment_method' => ['required', 'string', 'max:50'],
             'discount_code' => ['nullable', 'string', 'max:50'],
+            'buyer_phone' => ['nullable', 'string', 'max:25'],
         ]);
 
-        $userId = $request->user()->id;
+        $user = $request->user();
+        $userId = $user->id;
+        $buyer = Buyer::resolveForUser($user);
+        $normalizedPhone = !empty($data['buyer_phone'])
+            ? $fonnte->normalizePhone($data['buyer_phone'])
+            : $fonnte->normalizePhone($buyer->phone ?: $user->phone);
 
-        $order = DB::transaction(function () use ($data, $userId, $digiflazz, $paymentGateway) {
+        if ($normalizedPhone !== '' && empty($buyer->phone)) {
+            $buyer->update(['phone' => $normalizedPhone]);
+            if (empty($user->phone)) {
+                $user->update(['phone' => $normalizedPhone]);
+            }
+        }
+
+        $paidWithWallet = false;
+        $ip = $request->ip();
+        $userAgent = $request->userAgent();
+
+        $order = DB::transaction(function () use (
+            $data,
+            $userId,
+            $buyer,
+            $normalizedPhone,
+            $digiflazz,
+            $paymentGateway,
+            $wallet,
+            $ip,
+            $userAgent,
+            &$paidWithWallet,
+        ) {
+            // Anti-Inspect Element: selalu ambil harga asli produk langsung dari database dengan row lock
             $product = Product::query()
                 ->with(['game'])
                 ->whereKey($data['product_id'])
@@ -150,10 +194,11 @@ class OrderController extends Controller
                 ->where('code', $data['payment_method'])
                 ->firstOrFail();
 
-            $unitPrice = $product->getEffectivePrice();
-            $totalAmount = $unitPrice * $data['quantity'];
+            // Kalkulasi harga dalam Rupiah bulat (integer) di sisi server
+            $unitPrice = (int) round((float) $product->getEffectivePrice());
+            $totalAmount = $unitPrice * (int) $data['quantity'];
 
-            $discountAmount = 0.0;
+            $discountAmount = 0;
             $discountCode = !empty($data['discount_code']) ? strtoupper(trim($data['discount_code'])) : null;
             $appliedPromo = null;
 
@@ -169,35 +214,95 @@ class OrderController extends Controller
                     abort(422, 'Kode kupon / promo tidak valid atau sudah kedaluwarsa.');
                 }
 
-                if ($totalAmount < (float) $promo->min_order_amount) {
+                if ($totalAmount < (int) round((float) $promo->min_order_amount)) {
                     abort(422, 'Nominal belanja belum memenuhi syarat minimum kode kupon ini.');
                 }
 
-                $discountAmount = $promo->calculateDiscount($totalAmount);
+                $discountAmount = (int) round((float) $promo->calculateDiscount($totalAmount));
                 $appliedPromo = $promo;
             }
 
-            $finalAmount = max(0, $totalAmount - $discountAmount);
+            $sellPrice = max(0, $totalAmount - $discountAmount);
+            $isWalletPayment = $paymentMethod->code === 'wallet';
 
-            $order = Order::create([
-                'order_number' => Order::generateOrderNumber(),
-                'user_id' => $userId,
-                'game_id' => $product->game_id,
-                'product_id' => $product->id,
-                'target_user_id' => $data['target_user_id'],
-                'target_nickname' => $verifiedAccount['nickname'] ?? null,
-                'quantity' => $data['quantity'],
-                'total_amount' => $totalAmount,
-                'discount_amount' => $discountAmount,
-                'final_amount' => $finalAmount,
-                'status' => Order::STATUS_PENDING,
-                'payment_status' => Order::PAYMENT_STATUS_UNPAID,
-                'payment_method' => $paymentMethod->code,
-                'paid_at' => null,
-                'admin_notes' => 'Menunggu pembayaran dari Payment Gateway',
-            ]);
+            if ($isWalletPayment) {
+                $paidAt = now();
+                $order = Order::create([
+                    'order_number' => Order::generateOrderNumber(),
+                    'user_id' => $userId,
+                    'buyer_id' => $buyer->id,
+                    'game_id' => $product->game_id,
+                    'product_id' => $product->id,
+                    'target_user_id' => $data['target_user_id'],
+                    'target_nickname' => $verifiedAccount['nickname'] ?? null,
+                    'buyer_phone' => $normalizedPhone ?: null,
+                    'quantity' => $data['quantity'],
+                    'total_amount' => $totalAmount,
+                    'discount_amount' => $discountAmount,
+                    'final_amount' => $sellPrice,
+                    'sell_price_rupiah' => $sellPrice,
+                    'status' => Order::STATUS_PROCESSING,
+                    'payment_status' => Order::PAYMENT_STATUS_PAID,
+                    'flow_status' => Order::FLOW_PAID,
+                    'payment_method' => 'wallet',
+                    'paid_at' => $paidAt,
+                    'admin_notes' => 'Dibayar instan via Saldo Wallet Buyer',
+                ]);
 
-            $paymentGateway->createPendingPayment($order, $paymentMethod);
+                // Flow C: Potong saldo buyer secara atomik (balance >= sellPrice di dalam DB::transaction)
+                $wallet->deductBuyerBalanceIfEnough(
+                    buyerId: $buyer->id,
+                    sellPrice: $sellPrice,
+                    idempotencyKey: "ORDER_PAY:{$order->id}",
+                    description: "Pembayaran order {$order->order_number} ({$product->name})",
+                    referenceType: 'order',
+                    referenceId: $order->id,
+                    actorUserId: $userId,
+                    ip: $ip,
+                    userAgent: $userAgent,
+                );
+
+                Payment::create([
+                    'order_id' => $order->id,
+                    'payment_method' => 'wallet',
+                    'payment_number' => 'PG-WALLET-' . $paidAt->format('YmdHis') . '-' . Str::upper(Str::random(5)),
+                    'payment_reference' => 'WALLET-' . $order->order_number,
+                    'amount' => $sellPrice,
+                    'status' => Payment::STATUS_SUCCESS,
+                    'paid_at' => $paidAt,
+                    'metadata' => [
+                        'payment_method_name' => $paymentMethod->name,
+                        'payment_method_type' => 'wallet',
+                        'buyer_id' => $buyer->id,
+                    ],
+                ]);
+
+                $paidWithWallet = true;
+            } else {
+                $order = Order::create([
+                    'order_number' => Order::generateOrderNumber(),
+                    'user_id' => $userId,
+                    'buyer_id' => $buyer->id,
+                    'game_id' => $product->game_id,
+                    'product_id' => $product->id,
+                    'target_user_id' => $data['target_user_id'],
+                    'target_nickname' => $verifiedAccount['nickname'] ?? null,
+                    'buyer_phone' => $normalizedPhone ?: null,
+                    'quantity' => $data['quantity'],
+                    'total_amount' => $totalAmount,
+                    'discount_amount' => $discountAmount,
+                    'final_amount' => $sellPrice,
+                    'sell_price_rupiah' => $sellPrice,
+                    'status' => Order::STATUS_PENDING,
+                    'payment_status' => Order::PAYMENT_STATUS_UNPAID,
+                    'flow_status' => Order::FLOW_WAITING_PAYMENT,
+                    'payment_method' => $paymentMethod->code,
+                    'paid_at' => null,
+                    'admin_notes' => 'Menunggu pembayaran dari Payment Gateway',
+                ]);
+
+                $paymentGateway->createPendingPayment($order, $paymentMethod);
+            }
 
             if ($appliedPromo) {
                 PromoUsage::create([
@@ -218,9 +323,16 @@ class OrderController extends Controller
             return $order;
         });
 
-        // Jika final_amount == 0 (misal diskon 100%), langsung proses otomatis
-        if ((float) $order->final_amount <= 0) {
+        if ($paidWithWallet) {
+            // Titik 2 WA Fonnte (Pembayaran Wallet diterima) + tembak Digiflazz (dan Auto-Refund Flow D bila gagal)
+            $fonnte->notifyOrderPaid($order);
+            $paymentGateway->executeSupplierFulfillment($order);
+        } elseif ((int) $order->sell_price_rupiah <= 0) {
+            // Jika final_amount == 0 (misal diskon 100%), langsung proses otomatis
             $paymentGateway->processGatewayCallback($order->order_number, 'success', 'FREE-PROMO', 'free_discount');
+        } else {
+            // Titik 1 WA Fonnte: Order dibuat & menunggu pembayaran
+            $fonnte->notifyOrderCreated($order);
         }
 
         return redirect()->route('orders.show', ['orderNumber' => $order->order_number]);
@@ -286,15 +398,19 @@ class OrderController extends Controller
                 'order_number' => $order->order_number,
                 'status' => $order->status,
                 'payment_status' => $order->payment_status,
+                'flow_status' => $order->flow_status,
                 'payment_method' => $order->payment_method,
                 'target_user_id' => $order->target_user_id,
                 'target_nickname' => $order->target_nickname,
+                'buyer_phone' => $order->buyer_phone,
                 'quantity' => $order->quantity,
                 'total_amount' => (float) $order->total_amount,
                 'discount_amount' => (float) $order->discount_amount,
                 'final_amount' => (float) $order->final_amount,
+                'sell_price_rupiah' => (int) ($order->sell_price_rupiah ?: round((float) $order->final_amount)),
                 'created_at' => $order->created_at,
                 'paid_at' => $order->paid_at,
+                'refunded_at' => $order->refunded_at,
                 'digiflazz_status' => $order->digiflazz_status,
                 'digiflazz_sn' => $order->digiflazz_sn,
                 'digiflazz_message' => $order->digiflazz_message,
@@ -403,7 +519,9 @@ class OrderController extends Controller
             'order_number' => $order->order_number,
             'status' => $order->status,
             'payment_status' => $order->payment_status,
+            'flow_status' => $order->flow_status,
             'paid_at' => $order->paid_at,
+            'refunded_at' => $order->refunded_at,
             'digiflazz_status' => $order->digiflazz_status,
             'digiflazz_sn' => $order->digiflazz_sn,
             'digiflazz_message' => $order->digiflazz_message,

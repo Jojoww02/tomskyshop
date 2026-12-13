@@ -45,15 +45,19 @@ interface OrderDetail {
   order_number: string;
   status: string;
   payment_status: string;
+  flow_status?: string | null;
   payment_method: string | null;
   target_user_id: string;
   target_nickname?: string | null;
+  buyer_phone?: string | null;
   quantity: number;
   total_amount: number;
   discount_amount: number;
   final_amount: number;
+  sell_price_rupiah?: number;
   created_at: string;
   paid_at: string | null;
+  refunded_at?: string | null;
   digiflazz_status?: string | null;
   digiflazz_sn?: string | null;
   digiflazz_message?: string | null;
@@ -161,7 +165,9 @@ export default function OrderShow() {
         ...prev,
         status: data.status ?? prev.status,
         payment_status: data.payment_status ?? prev.payment_status,
+        flow_status: data.flow_status ?? prev.flow_status,
         paid_at: data.paid_at ?? prev.paid_at,
+        refunded_at: data.refunded_at ?? prev.refunded_at,
         digiflazz_status: data.digiflazz_status ?? prev.digiflazz_status,
         digiflazz_sn: data.digiflazz_sn ?? prev.digiflazz_sn,
         digiflazz_message: data.digiflazz_message ?? prev.digiflazz_message,
@@ -442,13 +448,26 @@ export default function OrderShow() {
           {isFailedOrCancelled && (
             <div className="flex items-start gap-3 rounded-2xl border border-red-500/40 bg-red-500/10 p-5 text-red-100">
               <XCircle className="mt-0.5 h-6 w-6 flex-shrink-0 text-red-400" />
-              <div>
+              <div className="space-y-2">
                 <div className="font-semibold text-white">
                   {liveOrder.status === 'cancelled' ? 'Pesanan Dibatalkan / Kedaluwarsa' : 'Transaksi Gagal'}
                 </div>
-                <p className="mt-1 text-xs text-red-200/90">
-                  {liveOrder.digiflazz_message ?? 'Pembayaran tidak berhasil atau melewati batas waktu pembayaran.'}
+                <p className="text-xs text-red-200/90">
+                  {liveOrder.digiflazz_message ?? 'Pembayaran tidak berhasil atau pesanan gagal diproses oleh supplier.'}
                 </p>
+                {liveOrder.flow_status === 'REFUNDED' && (
+                  <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-200">
+                    <strong>Auto-Refund Aktif:</strong> Dana sebesar{' '}
+                    <span className="font-bold text-white">
+                      {formatRupiah(liveOrder.sell_price_rupiah ?? liveOrder.final_amount)}
+                    </span>{' '}
+                    telah dikembalikan secara otomatis ke{' '}
+                    <Link href="/wallet" className="font-bold text-emerald-300 underline">
+                      Saldo Wallet Anda
+                    </Link>
+                    .
+                  </div>
+                )}
               </div>
             </div>
           )}

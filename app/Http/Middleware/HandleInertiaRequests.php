@@ -38,11 +38,32 @@ class HandleInertiaRequests extends Middleware
     {
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
 
+        $user = $request->user();
+        $buyer = null;
+        if ($user) {
+            try {
+                $resolved = \App\Models\Buyer::resolveForUser($user);
+                $buyer = [
+                    'id' => $resolved->id,
+                    'balance' => (int) $resolved->balance,
+                    'phone' => $resolved->phone,
+                    'status' => $resolved->status,
+                ];
+            } catch (\Throwable) {
+                $buyer = null;
+            }
+        }
+
         return array_merge(parent::share($request), [
             'name' => config('app.name'),
             'quote' => ['message' => trim($message), 'author' => trim($author)],
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user,
+                'buyer' => $buyer,
+            ],
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
             ],
             'searchableGames' => fn () => $this->resolveSearchableGames(),
         ]);
