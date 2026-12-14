@@ -51,6 +51,11 @@ interface Product {
   discount_percentage: number | null;
   stock: number;
   in_stock: boolean;
+  regular_price?: number;
+  membership_tier?: string;
+  membership_tier_name?: string;
+  membership_discount_percent?: number;
+  membership_savings?: number;
 }
 
 const PASS_TYPE_KEYWORDS = [
@@ -400,6 +405,11 @@ export default function GameShow() {
               </div>
             )}
             <div className="flex items-center justify-end gap-2 mt-1">
+              {product.membership_savings && product.membership_savings > 0 ? (
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                  {product.membership_tier_name} -{product.membership_discount_percent}%
+                </span>
+              ) : null}
               {product.discount_percentage && (
                 <span className="text-xs text-pink-400 font-semibold">-{product.discount_percentage}%</span>
               )}

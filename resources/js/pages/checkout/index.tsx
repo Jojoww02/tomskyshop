@@ -53,7 +53,12 @@ type CheckoutPageProps = PageProps<{
   quantity: number;
   pricing: {
     unit_price: number;
+    regular_unit_price?: number;
     total_amount: number;
+    membership_tier?: string;
+    membership_tier_name?: string;
+    membership_discount_percent?: number;
+    membership_unit_savings?: number;
   };
   paymentMethods: PaymentMethodOption[];
   buyerWallet?: BuyerWalletCheckout | null;
@@ -294,8 +299,20 @@ export default function CheckoutIndex() {
               <CardContent className="p-6">
                 <div className="text-lg font-semibold text-white">Ringkasan</div>
                 <div className="mt-4 space-y-3 text-sm">
+                  {pricing.membership_unit_savings && pricing.membership_unit_savings > 0 ? (
+                    <>
+                      <div className="flex items-center justify-between text-[#8a8f9e]">
+                        <span>Harga Reguler</span>
+                        <span className="line-through">{formatRupiah((pricing.regular_unit_price ?? pricing.unit_price) * form.data.quantity)}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-amber-300">
+                        <span>Diskon {pricing.membership_tier_name} (-{pricing.membership_discount_percent}%)</span>
+                        <span>-{formatRupiah(pricing.membership_unit_savings * form.data.quantity)}</span>
+                      </div>
+                    </>
+                  ) : null}
                   <div className="flex items-center justify-between text-[#8a8f9e]">
-                    <span>Harga</span>
+                    <span>Harga Satuan</span>
                     <span className="text-white">{formatRupiah(pricing.unit_price)}</span>
                   </div>
                   <div className="flex items-center justify-between text-[#8a8f9e]">
@@ -304,10 +321,18 @@ export default function CheckoutIndex() {
                   </div>
                   <div className="flex items-center justify-between border-t border-[#2a2d39] pt-3 text-[#8a8f9e]">
                     <span>Total</span>
-                    <span className="text-white">{formatRupiah(pricing.unit_price * form.data.quantity)}</span>
+                    <span className="text-white font-bold">{formatRupiah(pricing.unit_price * form.data.quantity)}</span>
                   </div>
+                  {(!pricing.membership_tier || pricing.membership_tier === 'regular') && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                      Ingin harga otomatis lebih hemat hingga 3% di semua game?{' '}
+                      <Link href="/membership" className="font-bold text-white underline">
+                        Upgrade Membership
+                      </Link>
+                    </div>
+                  )}
                   <div className="text-xs text-[#8a8f9e]">
-                    Diskon akan dihitung setelah order dibuat dan kode tervalidasi.
+                    Diskon kupon tambahan (bila ada) akan dihitung saat order dibuat.
                   </div>
                 </div>
               </CardContent>

@@ -14,8 +14,10 @@ use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Models\VerifiedGameAccount;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpClientRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -186,8 +188,8 @@ class WalletFlowsAndFonnteTest extends TestCase
 
         Http::fake([
             'https://challenges.cloudflare.com/turnstile/v0/siteverify' => function (HttpClientRequest $request) {
-                $token = $request->data()['response'] ?? '';
-                return Http::response(['success' => $token === 'valid-turnstile-token'], 200);
+                $token = (string) ($request->data()['response'] ?? '');
+                return Http::response(['success' => str_starts_with($token, 'valid-turnstile-token')], 200);
             },
         ]);
 
@@ -226,7 +228,7 @@ class WalletFlowsAndFonnteTest extends TestCase
             $this->actingAs($this->customer)
                 ->postJson('/wallet/gift-cards/redeem', [
                     'code' => "WRONG-CODE-{$i}",
-                    'cf_turnstile_response' => 'valid-turnstile-token',
+                    'cf_turnstile_response' => "valid-turnstile-token-{$i}",
                 ])
                 ->assertStatus(422);
         }
@@ -235,7 +237,7 @@ class WalletFlowsAndFonnteTest extends TestCase
         $this->actingAs($this->customer)
             ->postJson('/wallet/gift-cards/redeem', [
                 'code' => 'WRONG-CODE-5',
-                'cf_turnstile_response' => 'valid-turnstile-token',
+                'cf_turnstile_response' => 'valid-turnstile-token-5',
             ])
             ->assertStatus(429);
 
@@ -249,7 +251,7 @@ class WalletFlowsAndFonnteTest extends TestCase
         $this->actingAs($this->customer)
             ->postJson('/wallet/gift-cards/redeem', [
                 'code' => 'TOMSKY-NEW-10K',
-                'cf_turnstile_response' => 'valid-turnstile-token',
+                'cf_turnstile_response' => 'valid-turnstile-token-6',
             ])
             ->assertStatus(429);
 
@@ -574,5 +576,109 @@ class WalletFlowsAndFonnteTest extends TestCase
         $this->assertTrue($helperRes['ok']);
         $this->assertCount(4, $sentMessages);
         $this->assertSame('6289911112222', $sentMessages[3]['target']);
+    }
+
+    public function test_account_check_persists_nickname_in_database_and_only_hits_digiflazz_once_even_after_cache_flush(): void
+    {
+        $mlGame = Game::create([
+            'name' => 'Mobile Legends',
+            'slug' => 'mobile-legends',
+            'check_sku_code' => 'MLCEK',
+            'category_id' => $this->game->category_id,
+            'is_active' => true,
+            'sort_order' => 2,
+        ]);
+
+        Http::fake([
+            'https://api.digiflazz.com/v1/transaction' => Http::response([
+                'data' => [
+                    'status' => 'Sukses',
+                    'rc' => '00',
+                    'sn' => 'Nickname : PratomoKing',
+                    'message' => 'Sukses',
+                ],
+            ], 200),
+        ]);
+
+        // 1st check hits Digiflazz once and stores nickname in verified_game_accounts DB table
+        $this->postJson("/games/{$mlGame->slug}/check-account", [
+            'user_id' => '12345678',
+            'zone_id' => '2026',
+        ])->assertOk()->assertJson([
+            'ok' => true,
+            'status' => 'verified',
+            'nickname' => 'PratomoKing',
+            'cached' => false,
+        ]);
+
+        $this->assertDatabaseHas('verified_game_accounts', [
+            'game_slug' => 'mobile-legends',
+            'customer_no' => '123456782026',
+            'nickname' => 'PratomoKing',
+            'status' => VerifiedGameAccount::STATUS_VERIFIED,
+        ]);
+
+        // Flush entire Cache -> subsequent checks MUST read from DB without hitting Digiflazz again!
+        Cache::flush();
+
+        $this->postJson("/games/{$mlGame->slug}/check-account", [
+            'user_id' => '12345678',
+            'zone_id' => '2026',
+        ])->assertOk()->assertJson([
+            'ok' => true,
+            'status' => 'verified',
+            'nickname' => 'PratomoKing',
+            'cached' => true,
+        ]);
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_single_use_anti_bot_challenge_blocks_unverified_and_replayed_mass_click_requests(): void
+    {
+        config([
+            'services.turnstile.secret_key' => '',
+            'services.turnstile.enforce_local_challenge' => true,
+        ]);
+
+        // 1. Register without anti-bot token is blocked
+        $this->postJson('/register', [
+            'name' => 'Bot User',
+            'email' => 'bot@example.com',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+        ])->assertStatus(422)->assertJsonValidationErrors('cf_turnstile_response');
+
+        // 2. Request a valid single-use anti-bot challenge
+        $challengeRes = $this->getJson('/security/anti-bot-challenge')->assertOk();
+        $challengeId = $challengeRes->json('challenge_id');
+        $question = $challengeRes->json('question');
+        preg_match('/(\d+)\s*\+\s*(\d+)/', (string) $question, $m);
+        $answer = ((int) $m[1]) + ((int) $m[2]);
+        $oneTimeToken = "local:{$challengeId}:{$answer}";
+
+        // 3. First submission with valid single-use token succeeds
+        $this->post('/register', [
+            'name' => 'Human Player',
+            'email' => 'humanplayer@example.com',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+            'cf_turnstile_response' => $oneTimeToken,
+        ])->assertRedirect('/login');
+
+        // 4. Replaying the exact same token (mass-click / bot replay) on Gift Card or Register MUST immediately fail!
+        GiftCard::create([
+            'code' => 'TOMSKY-SAFE-50K',
+            'amount' => 50000,
+            'status' => GiftCard::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($this->customer)
+            ->postJson('/wallet/gift-cards/redeem', [
+                'code' => 'TOMSKY-SAFE-50K',
+                'cf_turnstile_response' => $oneTimeToken,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('cf_turnstile_response');
     }
 }

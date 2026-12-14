@@ -3,7 +3,7 @@ import { UserInfo } from '@/components/user-info';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
 import { type User } from '@/types';
 import { Link } from '@inertiajs/react';
-import { LogOut, UserRound } from 'lucide-react';
+import { Crown, History, LogOut, TableProperties, UserRound, Wallet } from 'lucide-react';
 
 interface UserMenuContentProps {
     user: User;
@@ -21,6 +21,35 @@ export function UserMenuContent({ user }: UserMenuContentProps) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+                {user.role !== 'admin' && (
+                    <>
+                        <DropdownMenuItem asChild className="lg:hidden">
+                            <Link className="block w-full" href="/price-table" as="button" onClick={cleanup}>
+                                <TableProperties className="mr-2" />
+                                Daftar Harga
+                            </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="lg:hidden">
+                            <Link className="block w-full" href="/membership" as="button" onClick={cleanup}>
+                                <Crown className="mr-2" />
+                                Membership
+                            </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="lg:hidden">
+                            <Link className="block w-full" href="/wallet" as="button" onClick={cleanup}>
+                                <Wallet className="mr-2" />
+                                Wallet &amp; Gift Card
+                            </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="lg:hidden">
+                            <Link className="block w-full" href="/orders" as="button" onClick={cleanup}>
+                                <History className="mr-2" />
+                                Riwayat Pesanan
+                            </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator className="lg:hidden" />
+                    </>
+                )}
                 <DropdownMenuItem asChild>
                     <Link className="block w-full" href={route('profile.edit')} as="button" prefetch onClick={cleanup}>
                         <UserRound className="mr-2" />

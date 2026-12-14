@@ -14,6 +14,24 @@ class Buyer extends Model
     public const STATUS_ACTIVE = 'ACTIVE';
     public const STATUS_SUSPENDED = 'SUSPENDED';
 
+    public const TIER_REGULAR = 'regular';
+    public const TIER_TOM = 'tom';
+    public const TIER_TOMTOM = 'tomtom';
+    public const TIER_TOMTOMTOM = 'tomtomtom';
+
+    public const VALID_TIERS = [
+        self::TIER_REGULAR,
+        self::TIER_TOM,
+        self::TIER_TOMTOM,
+        self::TIER_TOMTOMTOM,
+    ];
+
+    public const UPGRADEABLE_TIERS = [
+        self::TIER_TOM,
+        self::TIER_TOMTOM,
+        self::TIER_TOMTOMTOM,
+    ];
+
     protected $fillable = [
         'user_id',
         'google_id',
@@ -23,6 +41,8 @@ class Buyer extends Model
         'avatar_url',
         'balance',
         'status',
+        'membership_tier',
+        'membership_updated_at',
         'failed_gift_card_attempts',
         'gift_card_locked_until',
     ];
@@ -31,11 +51,13 @@ class Buyer extends Model
         'balance' => 'integer',
         'failed_gift_card_attempts' => 'integer',
         'gift_card_locked_until' => 'datetime',
+        'membership_updated_at' => 'datetime',
     ];
 
     protected $attributes = [
         'balance' => 0,
         'status' => self::STATUS_ACTIVE,
+        'membership_tier' => self::TIER_REGULAR,
         'failed_gift_card_attempts' => 0,
     ];
 
@@ -67,6 +89,21 @@ class Buyer extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);
+    }
+
+    public function membershipRequests(): HasMany
+    {
+        return $this->hasMany(MembershipRequest::class);
+    }
+
+    public static function tierRank(?string $tier): int
+    {
+        return match (strtolower(trim((string) $tier))) {
+            self::TIER_TOM => 1,
+            self::TIER_TOMTOM => 2,
+            self::TIER_TOMTOMTOM => 3,
+            default => 0,
+        };
     }
 
     public function isActive(): bool

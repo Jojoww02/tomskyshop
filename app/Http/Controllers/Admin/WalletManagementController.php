@@ -192,7 +192,7 @@ class WalletManagementController extends Controller
 
     public function checkDigiflazzSaldo(DigiflazzService $digiflazz): RedirectResponse
     {
-        $saldo = $digiflazz->getSaldoRupiah();
+        $saldo = $digiflazz->getSaldoRupiah(true);
         if ($saldo === null) {
             return redirect()
                 ->route('admin.wallet.index')

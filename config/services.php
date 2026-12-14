@@ -84,12 +84,14 @@ return [
         'token' => env('FONNTE_TOKEN', ''),
         'base_url' => env('FONNTE_BASE_URL', 'https://api.fonnte.com'),
         'country_code' => env('FONNTE_COUNTRY_CODE', '62'),
+        'admin_phone' => env('FONNTE_ADMIN_PHONE', ''),
     ],
 
     'turnstile' => [
         'site_key' => env('TURNSTILE_SITE_KEY', ''),
         'secret_key' => env('TURNSTILE_SECRET_KEY', ''),
         'verify_url' => env('TURNSTILE_VERIFY_URL', 'https://challenges.cloudflare.com/turnstile/v0/siteverify'),
+        'enforce_local_challenge' => env('ANTI_BOT_ENFORCE_LOCAL', true),
     ],
 
     'google' => [
@@ -106,23 +108,33 @@ return [
         'manual_accounts' => [
             'BCA' => [
                 'bank' => 'BCA',
-                'account_number' => env('WALLET_BANK_BCA_NUMBER', '1234567890'),
-                'account_name' => env('WALLET_BANK_BCA_NAME', 'TOMSKYSHOP OFFICIAL'),
-            ],
-            'MANDIRI' => [
-                'bank' => 'MANDIRI',
-                'account_number' => env('WALLET_BANK_MANDIRI_NUMBER', '1370012345678'),
-                'account_name' => env('WALLET_BANK_MANDIRI_NAME', 'TOMSKYSHOP OFFICIAL'),
+                'label' => 'BCA',
+                'account_number' => env('WALLET_BANK_BCA_NUMBER', '6871385316'),
+                'account_name' => env('WALLET_BANK_BCA_NAME', 'Muhammad Pratomo'),
             ],
             'BRI' => [
                 'bank' => 'BRI',
-                'account_number' => env('WALLET_BANK_BRI_NUMBER', '001201001234567'),
-                'account_name' => env('WALLET_BANK_BRI_NAME', 'TOMSKYSHOP OFFICIAL'),
+                'label' => 'BRI',
+                'account_number' => env('WALLET_BANK_BRI_NUMBER', '081401023088531'),
+                'account_name' => env('WALLET_BANK_BRI_NAME', 'Muhammad Pratomo'),
+            ],
+            'MANDIRI' => [
+                'bank' => 'MANDIRI',
+                'label' => 'MANDIRI',
+                'account_number' => env('WALLET_BANK_MANDIRI_NUMBER', '1670002810538'),
+                'account_name' => env('WALLET_BANK_MANDIRI_NAME', 'Muhammad Pratomo'),
             ],
             'BNI' => [
                 'bank' => 'BNI',
-                'account_number' => env('WALLET_BANK_BNI_NUMBER', '0123456789'),
-                'account_name' => env('WALLET_BANK_BNI_NAME', 'TOMSKYSHOP OFFICIAL'),
+                'label' => 'BNI',
+                'account_number' => env('WALLET_BANK_BNI_NUMBER', '0946120517'),
+                'account_name' => env('WALLET_BANK_BNI_NAME', 'Muhammad Pratomo'),
+            ],
+            'EWALLET' => [
+                'bank' => 'EWALLET',
+                'label' => 'OVO / DANA / GOPAY',
+                'account_number' => env('WALLET_EWALLET_NUMBER', '081284290477'),
+                'account_name' => env('WALLET_EWALLET_NAME', 'Muhammad Pratomo'),
             ],
         ],
     ],

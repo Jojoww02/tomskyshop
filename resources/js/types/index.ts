@@ -5,6 +5,9 @@ export interface BuyerSessionInfo {
     balance: number;
     phone?: string | null;
     status: string;
+    membership_tier?: string;
+    membership_tier_name?: string;
+    membership_discount_percent?: number;
 }
 
 export interface Auth {
