@@ -5,19 +5,27 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PromoController as AdminPromoController;
 use App\Http\Controllers\Admin\QrisSettingController as AdminQrisSettingController;
 use App\Http\Controllers\Admin\WalletManagementController as AdminWalletManagementController;
+use App\Http\Controllers\Admin\MembershipManagementController as AdminMembershipManagementController;
 use App\Http\Controllers\Api\DanaController;
 use App\Http\Controllers\GameController;
+use App\Http\Controllers\MembershipController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\WalletController;
 use App\Services\DigiflazzService;
+use App\Services\MembershipService;
+use App\Services\TurnstileService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function (Request $request) {
+Route::get('/', function (Request $request, MembershipService $membership) {
     if ($request->user() && $request->user()->role === 'admin') {
         return redirect()->route('admin.dashboard');
     }
+
+    $buyer = $request->user() ? \App\Models\Buyer::resolveForUser($request->user()) : null;
+    $activeTier = $buyer?->membership_tier ?? \App\Models\Buyer::TIER_REGULAR;
+    $membershipCfg = $membership->getMembershipConfig();
 
     $games = \App\Models\Game::with(['category'])
         ->active()
@@ -55,11 +63,15 @@ Route::get('/', function (Request $request) {
         ->featured()
         ->limit(4)
         ->get()
-        ->map(function ($product) {
+        ->map(function ($product) use ($membership, $activeTier, $membershipCfg) {
             $isFlashSaleActive = $product->isFlashSaleActive();
             $basePrice = (float) $product->price;
-            $effectivePrice = (float) $product->getEffectivePrice();
+            $tierPricing = $membership->calculateProductPricing($product, $activeTier, $membershipCfg);
+            $effectivePrice = (float) $tierPricing['member_price'];
             $flashSalePrice = $product->flash_sale_price ? (float) $product->flash_sale_price : null;
+            $originalDisplay = $product->original_price
+                ? (float) $product->original_price
+                : ($tierPricing['savings'] > 0 ? (float) $tierPricing['regular_price'] : null);
 
             return [
                 'id' => $product->id,
@@ -67,7 +79,7 @@ Route::get('/', function (Request $request) {
                 'slug' => $product->slug,
                 'price' => $effectivePrice,
                 'base_price' => $basePrice,
-                'original_price' => $product->original_price ? (float) $product->original_price : null,
+                'original_price' => $originalDisplay,
                 'flash_sale_price' => $flashSalePrice,
                 'is_flash_sale' => (bool) $product->is_flash_sale,
                 'is_flash_sale_active' => $isFlashSaleActive,
@@ -77,6 +89,8 @@ Route::get('/', function (Request $request) {
                 'bonus_amount' => $product->bonus_amount,
                 'stock' => $product->stock,
                 'in_stock' => $product->stock === -1 || $product->stock > 0,
+                'membership_savings' => $tierPricing['savings'],
+                'membership_discount_percent' => $tierPricing['discount_percent'],
                 'discount_percentage' => $isFlashSaleActive && $flashSalePrice !== null && $basePrice > 0 && $basePrice > $flashSalePrice
                     ? round((($basePrice - $flashSalePrice) / $basePrice) * 100)
                     : $product->getDiscountPercentage(),
@@ -93,9 +107,10 @@ Route::get('/', function (Request $request) {
         ->whereNotNull('flash_sale_ends_at')
         ->where('flash_sale_ends_at', '>', now())
         ->get()
-        ->map(function ($product) {
+        ->map(function ($product) use ($membership, $activeTier, $membershipCfg) {
             $basePrice = (float) $product->price;
-            $flashSalePrice = (float) $product->flash_sale_price;
+            $tierPricing = $membership->calculateProductPricing($product, $activeTier, $membershipCfg);
+            $flashSalePrice = (float) $tierPricing['member_price'];
 
             return [
                 'id' => $product->id,
@@ -129,10 +144,35 @@ Route::get('/games', function (Request $request) {
     return redirect()->route('home', $query);
 })->name('games.index');
 
-Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz) {
+Route::get('/price-table', [MembershipController::class, 'priceTable'])->name('price-table.index');
+
+Route::get('/security/anti-bot-challenge', function (Request $request, TurnstileService $turnstile) {
+    $siteKey = $turnstile->getSiteKey();
+    if ($siteKey !== '' && $turnstile->hasSecretKey()) {
+        return response()->json([
+            'mode' => 'turnstile',
+            'site_key' => $siteKey,
+        ]);
+    }
+
+    $challenge = $turnstile->generateLocalChallenge($request->ip());
+
+    return response()->json([
+        'mode' => 'local',
+        'site_key' => '',
+        'challenge_id' => $challenge['challenge_id'],
+        'question' => $challenge['question'],
+    ]);
+})->middleware('throttle:30,1')->name('security.anti-bot-challenge');
+
+Route::get('/games/{slug}', function (Request $request, string $slug, DigiflazzService $digiflazz, MembershipService $membership) {
     if ($slug === 'mobile-legends') {
         $digiflazz->autoSyncMobileLegends();
     }
+
+    $buyer = $request->user() ? \App\Models\Buyer::resolveForUser($request->user()) : null;
+    $activeTier = $buyer?->membership_tier ?? \App\Models\Buyer::TIER_REGULAR;
+    $membershipCfg = $membership->getMembershipConfig();
 
     $game = \App\Models\Game::with(['category', 'products' => function ($query) {
         $query->active()->orderBy('price');
@@ -154,11 +194,15 @@ Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz)
             ];
         })
         ->values()
-        ->map(function ($product) {
+        ->map(function ($product) use ($membership, $activeTier, $membershipCfg) {
         $isFlashSaleActive = $product->isFlashSaleActive();
         $basePrice = (float) $product->price;
-        $effectivePrice = (float) $product->getEffectivePrice();
+        $tierPricing = $membership->calculateProductPricing($product, $activeTier, $membershipCfg);
+        $effectivePrice = (float) $tierPricing['member_price'];
         $flashSalePrice = $product->flash_sale_price ? (float) $product->flash_sale_price : null;
+        $originalDisplay = $product->original_price
+            ? (float) $product->original_price
+            : ($tierPricing['savings'] > 0 ? (float) $tierPricing['regular_price'] : null);
 
         return [
             'id' => $product->id,
@@ -166,8 +210,9 @@ Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz)
             'slug' => $product->slug,
             'description' => $product->description,
             'price' => $effectivePrice,
+            'regular_price' => (float) $tierPricing['regular_price'],
             'base_price' => $basePrice,
-            'original_price' => $product->original_price ? (float) $product->original_price : null,
+            'original_price' => $originalDisplay,
             'flash_sale_price' => $flashSalePrice,
             'is_flash_sale' => (bool) $product->is_flash_sale,
             'is_flash_sale_active' => $isFlashSaleActive,
@@ -179,6 +224,10 @@ Route::get('/games/{slug}', function (string $slug, DigiflazzService $digiflazz)
             'is_featured' => $product->is_featured,
             'stock' => $product->stock,
             'in_stock' => $product->stock === -1 || $product->stock > 0,
+            'membership_tier' => $tierPricing['tier'],
+            'membership_tier_name' => $tierPricing['tier_name'],
+            'membership_discount_percent' => $tierPricing['discount_percent'],
+            'membership_savings' => $tierPricing['savings'],
             'discount_percentage' => $isFlashSaleActive && $flashSalePrice !== null && $basePrice > 0 && $basePrice > $flashSalePrice
                 ? round((($basePrice - $flashSalePrice) / $basePrice) * 100)
                 : $product->getDiscountPercentage(),
@@ -249,8 +298,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('wallet', [WalletController::class, 'index'])->name('wallet.index');
     Route::post('wallet/deposits', [WalletController::class, 'storeDeposit'])->name('wallet.deposits.store');
     Route::post('wallet/deposits/{deposit}/proof', [WalletController::class, 'updateDepositProof'])->name('wallet.deposits.proof');
-    Route::post('wallet/gift-cards/redeem', [WalletController::class, 'redeemGiftCard'])->name('wallet.gift-cards.redeem');
+    Route::post('wallet/gift-cards/redeem', [WalletController::class, 'redeemGiftCard'])
+        ->middleware('throttle:10,1')
+        ->name('wallet.gift-cards.redeem');
     Route::post('wallet/phone', [WalletController::class, 'updatePhone'])->name('wallet.phone.update');
+
+    Route::get('membership', [MembershipController::class, 'index'])->name('membership.index');
+    Route::post('membership/upgrade', [MembershipController::class, 'upgrade'])->name('membership.upgrade');
+    Route::post('membership/requests/{membershipRequest}/proof', [MembershipController::class, 'updateProof'])->name('membership.requests.proof');
 });
 
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
@@ -334,6 +389,11 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('/wallet/gift-cards/{giftCard}/void', [AdminWalletManagementController::class, 'voidGiftCard'])->name('wallet.gift-cards.void');
     Route::post('/wallet/buyers/{buyer}/adjust', [AdminWalletManagementController::class, 'adjustBuyerBalance'])->name('wallet.buyers.adjust');
     Route::post('/wallet/fonnte/test', [AdminWalletManagementController::class, 'sendFonnteTest'])->name('wallet.fonnte.test');
+
+    Route::get('/membership', [AdminMembershipManagementController::class, 'index'])->name('membership.index');
+    Route::post('/membership/config', [AdminMembershipManagementController::class, 'updateConfig'])->name('membership.config');
+    Route::patch('/membership/buyers/{buyer}', [AdminMembershipManagementController::class, 'updateBuyerTier'])->name('membership.buyers.update');
+    Route::post('/membership/requests/{membershipRequest}/action', [AdminMembershipManagementController::class, 'processRequestAction'])->name('membership.requests.action');
 });
 
 require __DIR__.'/settings.php';

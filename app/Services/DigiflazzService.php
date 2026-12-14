@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\VerifiedGameAccount;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -48,16 +49,28 @@ class DigiflazzService
     /**
      * Ambil nominal saldo deposit Digiflazz dalam integer Rupiah bulat, atau null bila belum terkonfigurasi/gagal.
      */
-    public function getSaldoRupiah(): ?int
+    public function getSaldoRupiah(bool $forceRefresh = false): ?int
     {
         if ($this->username === '' || $this->apiKey === '') {
             return null;
         }
 
+        $cacheKey = 'digiflazz:saldo_snapshot_rupiah';
+        if (!$forceRefresh && Cache::has($cacheKey)) {
+            $cachedVal = Cache::get($cacheKey);
+            return is_numeric($cachedVal) ? (int) $cachedVal : null;
+        }
+
         $res = $this->cekSaldo();
         $deposit = $res['data']['data']['deposit'] ?? null;
+        if (!is_numeric($deposit)) {
+            return null;
+        }
 
-        return is_numeric($deposit) ? (int) round((float) $deposit) : null;
+        $rupiah = (int) round((float) $deposit);
+        Cache::put($cacheKey, $rupiah, now()->addSeconds(90));
+
+        return $rupiah;
     }
 
     /**
@@ -182,9 +195,30 @@ class DigiflazzService
             return null;
         }
 
-        $cached = Cache::get($this->accountCheckCacheKey($gameSlug, $customerNo));
+        $checkKey = $this->accountCheckCacheKey($gameSlug, $customerNo);
+        $cached = Cache::get($checkKey);
         if (is_array($cached) && ($cached['status'] ?? '') === 'verified' && !empty($cached['nickname'])) {
             return $cached;
+        }
+
+        $record = VerifiedGameAccount::query()
+            ->where('game_slug', $gameSlug)
+            ->where('customer_no', $customerNo)
+            ->where('status', VerifiedGameAccount::STATUS_VERIFIED)
+            ->whereNotNull('nickname')
+            ->first();
+
+        if ($record && trim((string) $record->nickname) !== '') {
+            $payload = [
+                'status' => 'verified',
+                'nickname' => (string) $record->nickname,
+                'customer_no' => $customerNo,
+                'sn' => (string) ($record->sn ?? ''),
+                'verified_at' => ($record->verified_at ?? $record->updated_at)?->toIso8601String(),
+            ];
+            Cache::put($checkKey, $payload, now()->addSeconds($this->checkCacheTtl));
+
+            return $payload;
         }
 
         return null;
@@ -243,152 +277,243 @@ class DigiflazzService
         }
 
         $checkKey = $this->accountCheckCacheKey($game->slug, $customerNo);
+        $existingVerified = $this->getCachedVerifiedAccount($game->slug, $customerNo);
+        if ($existingVerified !== null) {
+            return [
+                'ok' => true,
+                'status' => 'verified',
+                'nickname' => (string) $existingVerified['nickname'],
+                'customer_no' => $customerNo,
+                'cached' => true,
+                'message' => 'Akun tervalidasi.',
+            ];
+        }
+
         $cached = Cache::get($checkKey);
-        if (is_array($cached)) {
-            if (($cached['status'] ?? '') === 'verified' && !empty($cached['nickname'])) {
+        if (is_array($cached) && ($cached['status'] ?? '') === 'failed') {
+            return [
+                'ok' => false,
+                'status' => 'failed',
+                'nickname' => null,
+                'customer_no' => $customerNo,
+                'cached' => true,
+                'message' => (string) ($cached['message'] ?? 'Akun tidak ditemukan. Periksa kembali User ID & Zone ID Anda.'),
+            ];
+        }
+
+        $mutex = Cache::lock("digiflazz:check_mutex:{$game->slug}:{$customerNo}", 8);
+        if (!$mutex->get()) {
+            return [
+                'ok' => true,
+                'status' => 'pending',
+                'nickname' => null,
+                'customer_no' => $customerNo,
+                'cached' => true,
+                'message' => 'Pengecekan ID sedang berjalan, mohon tunggu beberapa detik...',
+            ];
+        }
+
+        try {
+            // Cek ulang di database setelah mendapat lock agar tidak pernah hit Digiflazz 2x
+            $dbRecord = VerifiedGameAccount::query()
+                ->where('game_slug', $game->slug)
+                ->where('customer_no', $customerNo)
+                ->first();
+
+            if ($dbRecord && $dbRecord->status === VerifiedGameAccount::STATUS_VERIFIED && !empty($dbRecord->nickname)) {
                 return [
                     'ok' => true,
                     'status' => 'verified',
-                    'nickname' => (string) $cached['nickname'],
+                    'nickname' => (string) $dbRecord->nickname,
                     'customer_no' => $customerNo,
                     'cached' => true,
                     'message' => 'Akun tervalidasi.',
                 ];
             }
 
-            if (($cached['status'] ?? '') === 'failed') {
-                return [
-                    'ok' => false,
-                    'status' => 'failed',
-                    'nickname' => null,
+            $pendingKey = $this->accountPendingCacheKey($game->slug, $customerNo);
+            $pending = Cache::get($pendingKey);
+            $nowTs = now()->timestamp;
+
+            if (is_array($pending) && !empty($pending['ref_id'])) {
+                $elapsed = $nowTs - (int) ($pending['queried_at'] ?? 0);
+                if ($elapsed < 60) {
+                    return [
+                        'ok' => true,
+                        'status' => 'pending',
+                        'nickname' => null,
+                        'customer_no' => $customerNo,
+                        'ref_id' => (string) $pending['ref_id'],
+                        'cached' => true,
+                        'message' => 'Pengecekan ID sedang diproses oleh server game, mohon tunggu beberapa detik...',
+                    ];
+                }
+
+                $refId = (string) $pending['ref_id'];
+            } elseif ($dbRecord && $dbRecord->status === VerifiedGameAccount::STATUS_PENDING && !empty($dbRecord->ref_id)) {
+                if ($dbRecord->updated_at && $dbRecord->updated_at->diffInSeconds(now()) < 60) {
+                    return [
+                        'ok' => true,
+                        'status' => 'pending',
+                        'nickname' => null,
+                        'customer_no' => $customerNo,
+                        'ref_id' => (string) $dbRecord->ref_id,
+                        'cached' => true,
+                        'message' => 'Pengecekan ID sedang diproses oleh server game, mohon tunggu beberapa detik...',
+                    ];
+                }
+
+                $refId = (string) $dbRecord->ref_id;
+            } else {
+                $refId = 'CHK-' . now()->format('YmdHis') . '-' . Str::upper(Str::random(6));
+            }
+
+            Cache::put($this->accountRefCacheKey($refId), [
+                'game_slug' => $game->slug,
+                'customer_no' => $customerNo,
+            ], now()->addHours(2));
+
+            $result = $this->transaksi($skuCode, $customerNo, $refId, $this->checkTesting);
+            $payload = $result['data']['data'] ?? [];
+
+            $dfStatus = is_array($payload) ? strtolower(trim((string) ($payload['status'] ?? ''))) : '';
+            $rc = is_array($payload) ? trim((string) ($payload['rc'] ?? '')) : '';
+            $sn = is_array($payload) ? trim((string) ($payload['sn'] ?? '')) : '';
+            $dfMessage = is_array($payload)
+                ? trim((string) ($payload['message'] ?? ''))
+                : trim((string) ($result['raw'] ?? 'Gagal menghubungi Digiflazz.'));
+
+            if ($dfStatus === 'sukses') {
+                $nickname = $this->parseNicknameFromSn($sn, $customerNo);
+                if ($nickname === '') {
+                    $nickname = ($dfMessage !== '' && strtolower($dfMessage) !== 'sukses' && strtolower($dfMessage) !== 'transaksi sukses')
+                        ? $dfMessage
+                        : ('Player ' . trim($userId));
+                }
+
+                VerifiedGameAccount::updateOrCreate(
+                    [
+                        'game_slug' => $game->slug,
+                        'customer_no' => $customerNo,
+                    ],
+                    [
+                        'target_user_id' => trim($userId),
+                        'target_zone_id' => $zoneId !== null ? trim($zoneId) : null,
+                        'nickname' => $nickname,
+                        'status' => VerifiedGameAccount::STATUS_VERIFIED,
+                        'ref_id' => $refId,
+                        'sn' => $sn !== '' ? $sn : null,
+                        'last_message' => $dfMessage !== '' ? $dfMessage : null,
+                        'verified_at' => now(),
+                    ],
+                );
+
+                Cache::put($checkKey, [
+                    'status' => 'verified',
+                    'nickname' => $nickname,
                     'customer_no' => $customerNo,
-                    'cached' => true,
-                    'message' => (string) ($cached['message'] ?? 'Akun tidak ditemukan. Periksa kembali User ID & Zone ID Anda.'),
+                    'sn' => $sn,
+                    'verified_at' => now()->toIso8601String(),
+                ], now()->addSeconds($this->checkCacheTtl));
+                Cache::forget($pendingKey);
+
+                return [
+                    'ok' => true,
+                    'status' => 'verified',
+                    'nickname' => $nickname,
+                    'customer_no' => $customerNo,
+                    'cached' => false,
+                    'message' => 'Akun ditemukan & tersimpan.',
                 ];
             }
-        }
 
-        $pendingKey = $this->accountPendingCacheKey($game->slug, $customerNo);
-        $pending = Cache::get($pendingKey);
-        $nowTs = now()->timestamp;
+            if ($result['ok'] && ($dfStatus === 'pending' || $dfStatus === '')) {
+                VerifiedGameAccount::updateOrCreate(
+                    [
+                        'game_slug' => $game->slug,
+                        'customer_no' => $customerNo,
+                    ],
+                    [
+                        'target_user_id' => trim($userId),
+                        'target_zone_id' => $zoneId !== null ? trim($zoneId) : null,
+                        'status' => VerifiedGameAccount::STATUS_PENDING,
+                        'ref_id' => $refId,
+                        'last_message' => $dfMessage !== '' ? $dfMessage : 'Pending',
+                    ],
+                );
 
-        if (is_array($pending) && !empty($pending['ref_id'])) {
-            $elapsed = $nowTs - (int) ($pending['queried_at'] ?? 0);
-            if ($elapsed < 4) {
+                Cache::put($pendingKey, [
+                    'ref_id' => $refId,
+                    'queried_at' => $nowTs,
+                ], now()->addMinutes(30));
+
                 return [
                     'ok' => true,
                     'status' => 'pending',
                     'nickname' => null,
                     'customer_no' => $customerNo,
-                    'ref_id' => (string) $pending['ref_id'],
-                    'cached' => true,
-                    'message' => 'Pengecekan ID sedang diproses oleh server game, mohon tunggu beberapa detik...',
+                    'ref_id' => $refId,
+                    'cached' => false,
+                    'message' => 'Pengecekan ID sedang diproses, mohon tunggu beberapa detik...',
                 ];
             }
 
-            $refId = (string) $pending['ref_id'];
-        } else {
-            $refId = 'CHK-' . now()->format('YmdHis') . '-' . Str::upper(Str::random(6));
-        }
-
-        Cache::put($this->accountRefCacheKey($refId), [
-            'game_slug' => $game->slug,
-            'customer_no' => $customerNo,
-        ], now()->addMinutes(30));
-
-        $result = $this->transaksi($skuCode, $customerNo, $refId, $this->checkTesting);
-        $payload = $result['data']['data'] ?? [];
-
-        $dfStatus = is_array($payload) ? strtolower(trim((string) ($payload['status'] ?? ''))) : '';
-        $rc = is_array($payload) ? trim((string) ($payload['rc'] ?? '')) : '';
-        $sn = is_array($payload) ? trim((string) ($payload['sn'] ?? '')) : '';
-        $dfMessage = is_array($payload)
-            ? trim((string) ($payload['message'] ?? ''))
-            : trim((string) ($result['raw'] ?? 'Gagal menghubungi Digiflazz.'));
-
-        if ($dfStatus === 'sukses') {
-            $nickname = $this->parseNicknameFromSn($sn, $customerNo);
-            if ($nickname === '') {
-                $nickname = ($dfMessage !== '' && strtolower($dfMessage) !== 'sukses' && strtolower($dfMessage) !== 'transaksi sukses')
-                    ? $dfMessage
-                    : ('Player ' . trim($userId));
-            }
-
-            Cache::put($checkKey, [
-                'status' => 'verified',
-                'nickname' => $nickname,
-                'customer_no' => $customerNo,
-                'sn' => $sn,
-                'verified_at' => now()->toIso8601String(),
-            ], now()->addSeconds($this->checkCacheTtl));
             Cache::forget($pendingKey);
 
-            return [
-                'ok' => true,
-                'status' => 'verified',
-                'nickname' => $nickname,
-                'customer_no' => $customerNo,
-                'cached' => false,
-                'message' => 'Akun ditemukan.',
-            ];
-        }
+            $isGatewayOrConfigError = in_array($rc, ['40', '41', '42', '43', '44', '45', '47', '49', '83'], true)
+                || stripos($dfMessage, 'IP Anda tidak kami kenali') !== false
+                || stripos($dfMessage, 'Signature') !== false
+                || stripos($dfMessage, 'Saldo') !== false
+                || stripos($dfMessage, 'Username') !== false;
 
-        if ($result['ok'] && ($dfStatus === 'pending' || $dfStatus === '')) {
-            Cache::put($pendingKey, [
-                'ref_id' => $refId,
-                'queried_at' => $nowTs,
-            ], now()->addMinutes(10));
+            if ($isGatewayOrConfigError) {
+                return [
+                    'ok' => false,
+                    'status' => 'gateway_error',
+                    'rc' => $rc !== '' ? $rc : null,
+                    'nickname' => null,
+                    'customer_no' => $customerNo,
+                    'cached' => false,
+                    'message' => "Kendala konfigurasi Digiflazz: {$dfMessage}",
+                ];
+            }
 
-            return [
-                'ok' => true,
-                'status' => 'pending',
-                'nickname' => null,
-                'customer_no' => $customerNo,
-                'ref_id' => $refId,
-                'cached' => false,
-                'message' => 'Pengecekan ID sedang diproses, mohon tunggu beberapa detik...',
-            ];
-        }
+            $failMsg = $dfMessage !== ''
+                ? "Akun tidak ditemukan / tidak valid ({$dfMessage})."
+                : 'Akun tidak ditemukan. Periksa kembali User ID & Zone ID Anda.';
 
-        Cache::forget($pendingKey);
+            if ($dfStatus === 'gagal') {
+                VerifiedGameAccount::updateOrCreate(
+                    [
+                        'game_slug' => $game->slug,
+                        'customer_no' => $customerNo,
+                    ],
+                    [
+                        'target_user_id' => trim($userId),
+                        'target_zone_id' => $zoneId !== null ? trim($zoneId) : null,
+                        'status' => VerifiedGameAccount::STATUS_FAILED,
+                        'ref_id' => $refId,
+                        'last_message' => $failMsg,
+                    ],
+                );
 
-        $isGatewayOrConfigError = in_array($rc, ['40', '41', '42', '43', '44', '45', '47', '49', '83'], true)
-            || stripos($dfMessage, 'IP Anda tidak kami kenali') !== false
-            || stripos($dfMessage, 'Signature') !== false
-            || stripos($dfMessage, 'Saldo') !== false
-            || stripos($dfMessage, 'Username') !== false;
+                Cache::put($checkKey, [
+                    'status' => 'failed',
+                    'message' => $failMsg,
+                ], now()->addSeconds(60));
+            }
 
-        if ($isGatewayOrConfigError) {
             return [
                 'ok' => false,
-                'status' => 'gateway_error',
-                'rc' => $rc !== '' ? $rc : null,
+                'status' => 'failed',
                 'nickname' => null,
                 'customer_no' => $customerNo,
                 'cached' => false,
-                'message' => "Kendala konfigurasi Digiflazz: {$dfMessage}",
-            ];
-        }
-
-        $failMsg = $dfMessage !== ''
-            ? "Akun tidak ditemukan / tidak valid ({$dfMessage})."
-            : 'Akun tidak ditemukan. Periksa kembali User ID & Zone ID Anda.';
-
-        if ($dfStatus === 'gagal') {
-            Cache::put($checkKey, [
-                'status' => 'failed',
                 'message' => $failMsg,
-            ], now()->addSeconds(60));
+            ];
+        } finally {
+            $mutex->release();
         }
-
-        return [
-            'ok' => false,
-            'status' => 'failed',
-            'nickname' => null,
-            'customer_no' => $customerNo,
-            'cached' => false,
-            'message' => $failMsg,
-        ];
     }
 
     /**
@@ -402,12 +527,14 @@ class DigiflazzService
         }
 
         $meta = Cache::get($this->accountRefCacheKey($refId));
-        if (!is_array($meta)) {
+        $dbRecord = VerifiedGameAccount::query()->where('ref_id', $refId)->first();
+
+        if (!is_array($meta) && !$dbRecord) {
             return str_starts_with($refId, 'CHK-');
         }
 
-        $gameSlug = (string) ($meta['game_slug'] ?? '');
-        $customerNo = (string) ($meta['customer_no'] ?? '');
+        $gameSlug = (string) ($meta['game_slug'] ?? $dbRecord?->game_slug ?? '');
+        $customerNo = (string) ($meta['customer_no'] ?? $dbRecord?->customer_no ?? '');
         if ($gameSlug === '' || $customerNo === '') {
             return true;
         }
@@ -427,6 +554,21 @@ class DigiflazzService
                     : ('Player ' . $customerNo);
             }
 
+            VerifiedGameAccount::updateOrCreate(
+                [
+                    'game_slug' => $gameSlug,
+                    'customer_no' => $customerNo,
+                ],
+                [
+                    'nickname' => $nickname,
+                    'status' => VerifiedGameAccount::STATUS_VERIFIED,
+                    'ref_id' => $refId,
+                    'sn' => $sn !== '' ? $sn : null,
+                    'last_message' => $dfMessage !== '' ? $dfMessage : null,
+                    'verified_at' => now(),
+                ],
+            );
+
             Cache::put($checkKey, [
                 'status' => 'verified',
                 'nickname' => $nickname,
@@ -439,6 +581,18 @@ class DigiflazzService
             $failMsg = $dfMessage !== ''
                 ? "Akun tidak ditemukan / tidak valid ({$dfMessage})."
                 : 'Akun tidak ditemukan. Periksa kembali User ID & Zone ID Anda.';
+
+            VerifiedGameAccount::updateOrCreate(
+                [
+                    'game_slug' => $gameSlug,
+                    'customer_no' => $customerNo,
+                ],
+                [
+                    'status' => VerifiedGameAccount::STATUS_FAILED,
+                    'ref_id' => $refId,
+                    'last_message' => $failMsg,
+                ],
+            );
 
             Cache::put($checkKey, [
                 'status' => 'failed',

@@ -9,6 +9,8 @@ use App\Services\TurnstileService;
 use App\Services\WalletService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -82,7 +84,7 @@ class WalletController extends Controller
     {
         $validated = $request->validate([
             'amount' => ['required', 'integer', 'min:1000'],
-            'payment_method' => ['required', 'string', 'in:BCA,MANDIRI,BRI,BNI,QRIS_MANUAL'],
+            'payment_method' => ['required', 'string', 'in:BCA,MANDIRI,BRI,BNI,EWALLET,QRIS_MANUAL'],
             'sender_name' => ['required', 'string', 'max:120'],
             'proof_url' => ['nullable', 'string', 'max:500'],
         ]);
@@ -147,13 +149,25 @@ class WalletController extends Controller
 
         $buyer = Buyer::resolveForUser($request->user());
 
-        $card = $wallet->redeemGiftCard(
-            buyer: $buyer,
-            rawCode: $validated['code'],
-            turnstileToken: $validated['cf_turnstile_response'] ?? null,
-            ip: $request->ip(),
-            userAgent: $request->userAgent(),
-        );
+        // Anti-Mass-Click Mutex Lock: tolak request paralel beruntun sebelum menyentuh database
+        $lock = Cache::lock("mutex:giftcard:redeem:{$buyer->id}", 5);
+        if (!$lock->get()) {
+            throw ValidationException::withMessages([
+                'code' => 'Permintaan klaim sebelumnya masih diproses. Mohon jangan melakukan spam klik.',
+            ])->status(429);
+        }
+
+        try {
+            $card = $wallet->redeemGiftCard(
+                buyer: $buyer,
+                rawCode: $validated['code'],
+                turnstileToken: $validated['cf_turnstile_response'] ?? null,
+                ip: $request->ip(),
+                userAgent: $request->userAgent(),
+            );
+        } finally {
+            $lock->release();
+        }
 
         return redirect()
             ->route('wallet.index')

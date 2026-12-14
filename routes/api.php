@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\MembershipManagementController as AdminMembershipManagementController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DanaController;
 use App\Http\Controllers\Api\DigiflazzController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PaymentMethodController;
 use App\Http\Controllers\Api\ProductController;
 use App\Http\Controllers\Api\PromoController;
+use App\Http\Controllers\MembershipController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -28,6 +30,8 @@ Route::prefix('v1')->group(function () {
     Route::get('/promos', [PromoController::class, 'index']);
     Route::get('/promos/{code}', [PromoController::class, 'show']);
     Route::post('/promos/apply', [PromoController::class, 'apply']);
+
+    Route::get('/price-table', [MembershipController::class, 'priceTable']);
 
     Route::get('/orders', [OrderController::class, 'index']);
     Route::post('/orders', [OrderController::class, 'store']);
@@ -69,8 +73,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/user', [AuthController::class, 'user']);
         Route::put('/user/profile', [AuthController::class, 'updateProfile']);
         Route::put('/user/password', [AuthController::class, 'updatePassword']);
+        Route::post('/buyer/membership/upgrade', [MembershipController::class, 'upgrade']);
 
         Route::middleware('admin')->prefix('admin')->group(function () {
+            Route::post('/membership/config', [AdminMembershipManagementController::class, 'updateConfig']);
+            Route::patch('/buyers/{buyer}', [AdminMembershipManagementController::class, 'updateBuyerTier']);
+            Route::post('/membership-requests/{membershipRequest}/action', [AdminMembershipManagementController::class, 'processRequestAction']);
             Route::post('/games', [GameController::class, 'store']);
             Route::put('/games/{game}', [GameController::class, 'update']);
             Route::delete('/games/{game}', [GameController::class, 'destroy']);

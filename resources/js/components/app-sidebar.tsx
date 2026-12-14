@@ -2,7 +2,7 @@ import { NavMain } from '@/components/nav-main';
 import { Sidebar, SidebarContent, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem, type SharedData } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
-import { Package, QrCode, ReceiptText, Shield, TicketPercent, Wallet } from 'lucide-react';
+import { Crown, Package, QrCode, ReceiptText, Shield, TicketPercent, Wallet } from 'lucide-react';
 import AppLogo from './app-logo';
 
 export function AppSidebar() {
@@ -18,6 +18,7 @@ export function AppSidebar() {
                   { title: 'Orders', url: '/admin/orders', icon: ReceiptText },
                   { title: 'Kupon & Promo', url: '/admin/promos', icon: TicketPercent },
                   { title: 'Wallet & Deposit', url: '/admin/wallet', icon: Wallet },
+                  { title: 'Membership', url: '/admin/membership', icon: Crown },
                   { title: 'QRIS ShopeePay', url: '/admin/qris', icon: QrCode },
               ]
             : []),

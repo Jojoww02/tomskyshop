@@ -1,33 +1,45 @@
 import { Head, useForm } from '@inertiajs/react';
 import { LoaderCircle } from 'lucide-react';
-import { FormEventHandler } from 'react';
+import { FormEventHandler, useState } from 'react';
 
 import InputError from '@/components/input-error';
+import { SecurityCaptcha } from '@/components/security-captcha';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AuthLayout from '@/layouts/auth-layout';
 
-interface RegisterForm {
+type RegisterForm = {
     name: string;
     email: string;
     password: string;
     password_confirmation: string;
+    cf_turnstile_response: string;
+};
+
+interface RegisterProps {
+    turnstileSiteKey?: string;
 }
 
-export default function Register() {
+export default function Register({ turnstileSiteKey = '' }: RegisterProps) {
+    const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
     const { data, setData, post, processing, errors, reset } = useForm<RegisterForm>({
         name: '',
         email: '',
         password: '',
         password_confirmation: '',
+        cf_turnstile_response: '',
     });
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
+        if (processing) return;
         post(route('register'), {
-            onFinish: () => reset('password', 'password_confirmation'),
+            onFinish: () => {
+                reset('password', 'password_confirmation', 'cf_turnstile_response');
+                setCaptchaRefreshKey((prev) => prev + 1);
+            },
         });
     };
 
@@ -105,11 +117,19 @@ export default function Register() {
                         <InputError message={errors.password_confirmation} />
                     </div>
 
+                    <SecurityCaptcha
+                        siteKey={turnstileSiteKey}
+                        value={data.cf_turnstile_response}
+                        onChange={(token) => setData('cf_turnstile_response', token)}
+                        error={errors.cf_turnstile_response}
+                        refreshKey={captchaRefreshKey}
+                    />
+
                     <Button 
                         type="submit" 
                         className="mt-2 w-full cursor-pointer bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-blue-700 hover:to-blue-500 text-white font-bold"
                         tabIndex={5} 
-                        disabled={processing}
+                        disabled={processing || !data.cf_turnstile_response}
                     >
                         {processing && <LoaderCircle className="h-4 w-4 animate-spin" />}
                         Buat Akun
