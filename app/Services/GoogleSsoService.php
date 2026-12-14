@@ -26,11 +26,15 @@ class GoogleSsoService
     public function redirectUri(): string
     {
         $configured = trim((string) config('services.google.redirect', ''));
-        if ($configured !== '') {
-            return $configured;
+        $uri = $configured !== '' ? $configured : url('/auth/google/callback');
+
+        // Google OAuth 2.0 wajib menggunakan HTTPS untuk seluruh domain non-localhost
+        $host = strtolower((string) parse_url($uri, PHP_URL_HOST));
+        if ($host !== '' && !in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+            $uri = preg_replace('/^http:\/\//i', 'https://', $uri) ?? $uri;
         }
 
-        return url('/auth/google/callback');
+        return $uri;
     }
 
     public function buildAuthorizationUrl(string $state): string

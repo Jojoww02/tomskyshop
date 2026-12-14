@@ -13,6 +13,7 @@ use App\Models\PromoUsage;
 use App\Services\DanaPaymentService;
 use App\Services\DigiflazzService;
 use App\Services\FonnteService;
+use App\Services\MembershipService;
 use App\Services\PaymentGatewayService;
 use App\Services\ShopeePayQrisService;
 use App\Services\WalletService;
@@ -27,8 +28,11 @@ use Inertia\Response;
 
 class OrderController extends Controller
 {
-    public function checkout(Request $request, DigiflazzService $digiflazz): Response
-    {
+    public function checkout(
+        Request $request,
+        DigiflazzService $digiflazz,
+        MembershipService $membership,
+    ): Response {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
             'target_user_id' => ['required', 'string', 'max:100'],
@@ -58,9 +62,11 @@ class OrderController extends Controller
         }
 
         $quantity = (int) ($data['quantity'] ?? 1);
-        $unitPrice = (int) round((float) $product->getEffectivePrice());
-        $totalAmount = $unitPrice * $quantity;
         $buyer = $request->user() ? Buyer::resolveForUser($request->user()) : null;
+        $tierPricing = $membership->calculateProductPricing($product, $buyer?->membership_tier);
+        $unitPrice = (int) $tierPricing['member_price'];
+        $regularUnitPrice = (int) $tierPricing['regular_price'];
+        $totalAmount = $unitPrice * $quantity;
 
         $paymentMethods = PaymentMethod::query()
             ->active()
@@ -103,7 +109,12 @@ class OrderController extends Controller
             'quantity' => $quantity,
             'pricing' => [
                 'unit_price' => $unitPrice,
+                'regular_unit_price' => $regularUnitPrice,
                 'total_amount' => $totalAmount,
+                'membership_tier' => $tierPricing['tier'],
+                'membership_tier_name' => $tierPricing['tier_name'],
+                'membership_discount_percent' => $tierPricing['discount_percent'],
+                'membership_unit_savings' => $tierPricing['savings'],
             ],
             'paymentMethods' => $paymentMethods,
             'buyerWallet' => $buyer ? [
@@ -111,6 +122,7 @@ class OrderController extends Controller
                 'balance' => (int) $buyer->balance,
                 'phone' => $buyer->phone ?: $request->user()?->phone,
                 'status' => $buyer->status,
+                'membership_tier' => $buyer->membership_tier ?: Buyer::TIER_REGULAR,
             ] : null,
         ]);
     }
@@ -121,6 +133,7 @@ class OrderController extends Controller
         PaymentGatewayService $paymentGateway,
         WalletService $wallet,
         FonnteService $fonnte,
+        MembershipService $membership,
     ) {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
@@ -157,6 +170,7 @@ class OrderController extends Controller
             $digiflazz,
             $paymentGateway,
             $wallet,
+            $membership,
             $ip,
             $userAgent,
             &$paidWithWallet,
@@ -194,9 +208,16 @@ class OrderController extends Controller
                 ->where('code', $data['payment_method'])
                 ->firstOrFail();
 
-            // Kalkulasi harga dalam Rupiah bulat (integer) di sisi server
-            $unitPrice = (int) round((float) $product->getEffectivePrice());
-            $totalAmount = $unitPrice * (int) $data['quantity'];
+            // Kalkulasi harga dalam Rupiah bulat (integer) di sisi server + Diskon Otomatis Tier Membership & Margin Floor
+            $freshBuyer = Buyer::query()->whereKey($buyer->id)->first() ?? $buyer;
+            $tierPricing = $membership->calculateProductPricing($product, $freshBuyer->membership_tier);
+            $quantity = (int) $data['quantity'];
+            $regularUnitPrice = (int) $tierPricing['regular_price'];
+            $unitPrice = (int) $tierPricing['member_price'];
+            $regularTotalAmount = $regularUnitPrice * $quantity;
+            $totalAmount = $unitPrice * $quantity;
+            $membershipDiscountAmount = max(0, $regularTotalAmount - $totalAmount);
+            $activeTier = $tierPricing['tier'];
 
             $discountAmount = 0;
             $discountCode = !empty($data['discount_code']) ? strtoupper(trim($data['discount_code'])) : null;
@@ -237,8 +258,10 @@ class OrderController extends Controller
                     'target_nickname' => $verifiedAccount['nickname'] ?? null,
                     'buyer_phone' => $normalizedPhone ?: null,
                     'quantity' => $data['quantity'],
-                    'total_amount' => $totalAmount,
+                    'membership_tier' => $activeTier,
+                    'total_amount' => $regularTotalAmount,
                     'discount_amount' => $discountAmount,
+                    'membership_discount_amount' => $membershipDiscountAmount,
                     'final_amount' => $sellPrice,
                     'sell_price_rupiah' => $sellPrice,
                     'status' => Order::STATUS_PROCESSING,
@@ -289,8 +312,10 @@ class OrderController extends Controller
                     'target_nickname' => $verifiedAccount['nickname'] ?? null,
                     'buyer_phone' => $normalizedPhone ?: null,
                     'quantity' => $data['quantity'],
-                    'total_amount' => $totalAmount,
+                    'membership_tier' => $activeTier,
+                    'total_amount' => $regularTotalAmount,
                     'discount_amount' => $discountAmount,
+                    'membership_discount_amount' => $membershipDiscountAmount,
                     'final_amount' => $sellPrice,
                     'sell_price_rupiah' => $sellPrice,
                     'status' => Order::STATUS_PENDING,

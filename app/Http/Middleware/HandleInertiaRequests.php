@@ -43,11 +43,16 @@ class HandleInertiaRequests extends Middleware
         if ($user) {
             try {
                 $resolved = \App\Models\Buyer::resolveForUser($user);
+                $membership = app(\App\Services\MembershipService::class);
+                $tier = $resolved->membership_tier ?: \App\Models\Buyer::TIER_REGULAR;
                 $buyer = [
                     'id' => $resolved->id,
                     'balance' => (int) $resolved->balance,
                     'phone' => $resolved->phone,
                     'status' => $resolved->status,
+                    'membership_tier' => $tier,
+                    'membership_tier_name' => $membership->getTierDisplayName($tier),
+                    'membership_discount_percent' => $membership->getBuyerMembershipDiscount($resolved),
                 ];
             } catch (\Throwable) {
                 $buyer = null;

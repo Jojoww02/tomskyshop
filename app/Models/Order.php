@@ -21,8 +21,10 @@ class Order extends Model
         'target_nickname',
         'buyer_phone',
         'quantity',
+        'membership_tier',
         'total_amount',
         'discount_amount',
+        'membership_discount_amount',
         'final_amount',
         'sell_price_rupiah',
         'status',
@@ -44,6 +46,7 @@ class Order extends Model
     protected $casts = [
         'total_amount' => 'decimal:2',
         'discount_amount' => 'decimal:2',
+        'membership_discount_amount' => 'integer',
         'final_amount' => 'decimal:2',
         'sell_price_rupiah' => 'integer',
         'quantity' => 'integer',

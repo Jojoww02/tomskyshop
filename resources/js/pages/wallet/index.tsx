@@ -1,12 +1,13 @@
 import AppLayout from '@/layouts/app-layout';
+import { SecurityCaptcha } from '@/components/security-captcha';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageProps } from '@/types';
 import { Head, useForm, usePage } from '@inertiajs/react';
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Clock, Gift, Phone, PlusCircle, ShieldAlert, Wallet } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Check, CheckCircle2, Clock, Copy, Gift, Phone, PlusCircle, ShieldAlert, Wallet } from 'lucide-react';
+import { useState } from 'react';
 
 interface BuyerInfo {
   id: number;
@@ -50,6 +51,7 @@ interface TransactionItem {
 
 interface ManualAccount {
   bank: string;
+  label?: string;
   account_number: string;
   account_name: string;
 }
@@ -62,15 +64,6 @@ type WalletPageProps = PageProps<{
   depositLimits: { min: number; max: number };
   turnstileSiteKey?: string;
 }>;
-
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (container: HTMLElement, options: { sitekey: string; callback: (token: string) => void; theme?: string }) => string;
-      reset: (widgetId?: string) => void;
-    };
-  }
-}
 
 function formatRupiah(value: number) {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Math.round(value));
@@ -96,41 +89,22 @@ export default function WalletPage() {
   });
 
   const [editingProofDepositId, setEditingProofDepositId] = useState<number | null>(null);
+  const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
+  const [copiedBankNumber, setCopiedBankNumber] = useState<string | null>(null);
   const proofForm = useForm({
     sender_name: buyer.name ?? '',
     proof_url: '',
   });
 
-  const turnstileRef = useRef<HTMLDivElement>(null);
-  const widgetIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!turnstileSiteKey || !turnstileRef.current) return;
-
-    const renderWidget = () => {
-      if (window.turnstile && turnstileRef.current && !widgetIdRef.current) {
-        widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
-          sitekey: turnstileSiteKey,
-          theme: 'dark',
-          callback: (token: string) => {
-            giftForm.setData('cf_turnstile_response', token);
-          },
-        });
-      }
-    };
-
-    if (window.turnstile) {
-      renderWidget();
-      return;
+  const handleCopyAccount = async (num: string) => {
+    try {
+      await navigator.clipboard.writeText(num);
+      setCopiedBankNumber(num);
+      window.setTimeout(() => setCopiedBankNumber(null), 2000);
+    } catch {
+      // ignore
     }
-
-    const script = document.createElement('script');
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.async = true;
-    script.defer = true;
-    script.onload = renderWidget;
-    document.head.appendChild(script);
-  }, [turnstileSiteKey]);
+  };
 
   const selectedAccount = manualAccounts.find((acc) => acc.bank === depositForm.data.payment_method);
 
@@ -275,8 +249,8 @@ export default function WalletPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-white">Bank Tujuan Transfer</Label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <Label className="text-white">Bank / E-Wallet Tujuan Transfer</Label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {manualAccounts.map((acc) => (
                       <button
                         type="button"
@@ -288,19 +262,43 @@ export default function WalletPage() {
                             : 'border-[#2a2d39] bg-[#1a1c23] hover:border-slate-600'
                         }`}
                       >
-                        <div className="text-xs font-bold text-white">{acc.bank}</div>
-                        <div className="mt-0.5 font-mono text-xs text-blue-300">{acc.account_number || 'Lihat instruksi'}</div>
-                        <div className="text-[11px] text-[#8a8f9e] truncate">{acc.account_name}</div>
+                        <div className="text-xs font-bold text-white">{acc.label ?? acc.bank}</div>
+                        <div className="mt-0.5 font-mono text-xs text-blue-300">{acc.account_number}</div>
+                        <div className="text-[11px] text-[#8a8f9e] truncate">a.n. {acc.account_name}</div>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 {selectedAccount && (
-                  <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-100">
-                    Rekening Tujuan <strong>{selectedAccount.bank}</strong>:{' '}
-                    <span className="font-mono font-bold text-white">{selectedAccount.account_number}</span> a.n.{' '}
-                    <strong>{selectedAccount.account_name}</strong>
+                  <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3.5 text-xs text-blue-100 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        Tujuan <strong>{selectedAccount.label ?? selectedAccount.bank}</strong>:{' '}
+                        <span className="font-mono font-bold text-sm text-emerald-300">{selectedAccount.account_number}</span>{' '}
+                        a.n. <strong>{selectedAccount.account_name}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyAccount(selectedAccount.account_number)}
+                        className="inline-flex items-center gap-1 rounded-md border border-blue-400/30 bg-blue-500/20 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500/30 cursor-pointer flex-shrink-0"
+                      >
+                        {copiedBankNumber === selectedAccount.account_number ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-300" />
+                            Tersalin
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            Salin
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-amber-200/90 border-t border-blue-500/20 pt-1.5">
+                      Jika memakai M-Banking harap sertakan Keterangan: <strong>Isi Saldo / Pembelian Diamond TomSkyShop</strong>
+                    </div>
                   </div>
                 )}
 
@@ -364,13 +362,14 @@ export default function WalletPage() {
                 className="space-y-4"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (giftForm.processing) return;
                   giftForm.post('/wallet/gift-cards/redeem', {
                     preserveScroll: true,
                     onSuccess: () => {
-                      giftForm.reset('code');
-                      if (window.turnstile && widgetIdRef.current) {
-                        window.turnstile.reset(widgetIdRef.current);
-                      }
+                      giftForm.reset('code', 'cf_turnstile_response');
+                    },
+                    onFinish: () => {
+                      setCaptchaRefreshKey((prev) => prev + 1);
                     },
                   });
                 }}
@@ -388,25 +387,24 @@ export default function WalletPage() {
                   {giftForm.errors.code && <div className="text-xs text-red-400">{giftForm.errors.code}</div>}
                 </div>
 
-                {turnstileSiteKey && (
-                  <div className="space-y-1.5">
-                    <div ref={turnstileRef} />
-                    {giftForm.errors.cf_turnstile_response && (
-                      <div className="text-xs text-red-400">{giftForm.errors.cf_turnstile_response}</div>
-                    )}
-                  </div>
-                )}
+                <SecurityCaptcha
+                  siteKey={turnstileSiteKey}
+                  value={giftForm.data.cf_turnstile_response}
+                  onChange={(token) => giftForm.setData('cf_turnstile_response', token)}
+                  error={giftForm.errors.cf_turnstile_response}
+                  refreshKey={captchaRefreshKey}
+                />
 
                 <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-3 text-xs text-[#8a8f9e]">
-                  Proteksi Keamanan: Maksimal <strong>5x percobaan salah</strong> dalam 15 menit. Setiap kode hanya dapat diklaim 1 kali.
+                  Proteksi Keamanan: Maksimal <strong>5x percobaan salah</strong> dalam 15 menit &amp; dilindungi token anti-bot sekali pakai (anti mass-click).
                 </div>
 
                 <Button
                   type="submit"
-                  disabled={giftForm.processing || !giftForm.data.code.trim()}
+                  disabled={giftForm.processing || !giftForm.data.code.trim() || !giftForm.data.cf_turnstile_response}
                   className="w-full bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-bold cursor-pointer"
                 >
-                  {giftForm.processing ? 'Memverifikasi Kode...' : 'Redeem Gift Card Sekarang'}
+                  {giftForm.processing ? 'Memverifikasi Kode & Keamanan...' : 'Redeem Gift Card Sekarang'}
                 </Button>
               </form>
             </CardContent>
