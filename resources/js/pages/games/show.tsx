@@ -3,8 +3,8 @@ import { PageProps } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
 import axios from 'axios';
-import { useEffect, useState } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, Crown, Gem, Layers, Loader2, Search, ShoppingCart } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Crown, Gem, Layers, Loader2, Search, ShoppingCart, Tag, X } from 'lucide-react';
 
 // Import banner images
 import MobileLegendBanner from '../../../assets/mobile_legend.webp';
@@ -228,6 +228,15 @@ interface Game {
 
 type AccountCheckState = 'idle' | 'checking' | 'pending' | 'verified' | 'error';
 
+interface AppliedPromoPreview {
+  code: string;
+  name: string;
+  subtotal: number;
+  discount_amount: number;
+  final_amount: number;
+  message: string;
+}
+
 export default function GameShow() {
   const { game, products } = usePage<PageProps<{ game: Game; products: Product[] }>>().props;
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -238,6 +247,12 @@ export default function GameShow() {
   const [verifiedNickname, setVerifiedNickname] = useState<string | null>(null);
   const [verifiedTargetKey, setVerifiedTargetKey] = useState('');
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
+  const checkingLockRef = useRef(false);
+
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [checkingPromo, setCheckingPromo] = useState(false);
+  const [appliedPromo, setAppliedPromo] = useState<AppliedPromoPreview | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
 
   const isMobileLegends = game.slug === 'mobile-legends';
   const mustVerifyAccount = Boolean(game.requires_account_check);
@@ -251,6 +266,7 @@ export default function GameShow() {
     checkState === 'verified' && verifiedTargetKey !== '' && verifiedTargetKey === resolvedTargetId;
 
   const resetVerification = () => {
+    checkingLockRef.current = false;
     if (checkState !== 'idle' || verifiedNickname !== null || checkMessage !== null) {
       setCheckState('idle');
       setVerifiedNickname(null);
@@ -259,8 +275,83 @@ export default function GameShow() {
     }
   };
 
+  const selectProductAndResetPromo = (product: Product) => {
+    if (selectedProduct?.id !== product.id) {
+      setAppliedPromo(null);
+      setPromoError(null);
+    }
+    setSelectedProduct(product);
+  };
+
+  const validatePromoCode = async () => {
+    const cleanCode = promoCodeInput.trim().toUpperCase();
+    if (!selectedProduct || !cleanCode || checkingPromo) return;
+
+    setCheckingPromo(true);
+    setPromoError(null);
+
+    try {
+      const { data } = await axios.post(
+        '/games/validate-promo',
+        {
+          code: cleanCode,
+          product_id: selectedProduct.id,
+          quantity: 1,
+        },
+        {
+          headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        },
+      );
+
+      if (data.ok && data.valid) {
+        setAppliedPromo({
+          code: String(data.code),
+          name: String(data.name ?? data.code),
+          subtotal: Number(data.subtotal ?? selectedProduct.price),
+          discount_amount: Number(data.discount_amount ?? 0),
+          final_amount: Number(data.final_amount ?? selectedProduct.price),
+          message: String(data.message ?? `Kupon ${data.code} berhasil dipasang.`),
+        });
+        setPromoCodeInput(String(data.code));
+        setPromoError(null);
+      } else {
+        setAppliedPromo(null);
+        setPromoError(String(data.message ?? 'Kode kupon tidak valid.'));
+      }
+    } catch (err: unknown) {
+      setAppliedPromo(null);
+      if (axios.isAxiosError(err)) {
+        setPromoError(
+          (err.response?.data as { message?: string } | undefined)?.message ??
+            'Kode kupon tidak valid atau tidak dapat digunakan.',
+        );
+      } else {
+        setPromoError('Gagal memeriksa kode kupon. Silakan coba lagi.');
+      }
+    } finally {
+      setCheckingPromo(false);
+    }
+  };
+
+  const clearPromoCode = () => {
+    setAppliedPromo(null);
+    setPromoError(null);
+    setPromoCodeInput('');
+  };
+
   const runAccountCheck = async (silent = false) => {
     if (!resolvedTargetId) return;
+    if (!silent && (checkingLockRef.current || checkState === 'checking' || checkState === 'pending' || isAccountVerified)) {
+      return;
+    }
+    if (checkingLockRef.current) {
+      return;
+    }
+
+    checkingLockRef.current = true;
     if (!silent) {
       setCheckState('checking');
       setCheckMessage(null);
@@ -307,6 +398,8 @@ export default function GameShow() {
       } else {
         setCheckMessage('Terjadi kesalahan jaringan saat mengecek ID player.');
       }
+    } finally {
+      checkingLockRef.current = false;
     }
   };
 
@@ -318,6 +411,8 @@ export default function GameShow() {
       attempts += 1;
       if (attempts > 8) {
         window.clearInterval(timer);
+        setCheckState('error');
+        setCheckMessage('Server game sedang sibuk memproses pengecekan ID. Silakan klik Cek ID Player sekali lagi.');
         return;
       }
       void runAccountCheck(true);
@@ -347,7 +442,7 @@ export default function GameShow() {
       <button
         key={product.id}
         type="button"
-        onClick={() => setSelectedProduct(product)}
+        onClick={() => selectProductAndResetPromo(product)}
         className={`text-left p-5 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${
           isSelected
             ? isPass
@@ -536,7 +631,7 @@ export default function GameShow() {
                         <button
                           key={product.id}
                           type="button"
-                          onClick={() => setSelectedProduct(product)}
+                          onClick={() => selectProductAndResetPromo(product)}
                           className={`text-left p-6 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${
                             selectedProduct?.id === product.id
                               ? 'bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 border-blue-500 shadow-lg shadow-blue-500/20'
@@ -701,13 +796,20 @@ export default function GameShow() {
                         )}
                       </p>
                       <p className="text-3xl font-bold text-white mt-4">
-                        Rp {selectedProduct.price.toLocaleString('id-ID')}
+                        Rp {(appliedPromo ? appliedPromo.final_amount : selectedProduct.price).toLocaleString('id-ID')}
                       </p>
-                      {(selectedProduct.is_flash_sale_active ? selectedProduct.base_price : selectedProduct.original_price) && (
+                      {appliedPromo ? (
+                        <p className="text-sm text-emerald-400 mt-1 font-medium">
+                          <span className="text-slate-500 line-through mr-2">
+                            Rp {selectedProduct.price.toLocaleString('id-ID')}
+                          </span>
+                          Hemat Rp {appliedPromo.discount_amount.toLocaleString('id-ID')} ({appliedPromo.code})
+                        </p>
+                      ) : (selectedProduct.is_flash_sale_active ? selectedProduct.base_price : selectedProduct.original_price) ? (
                         <p className="text-sm text-slate-500 line-through mt-1">
                           Rp {(selectedProduct.is_flash_sale_active ? selectedProduct.base_price : selectedProduct.original_price)?.toLocaleString('id-ID')}
                         </p>
-                      )}
+                      ) : null}
                       <div className="flex flex-wrap gap-2 mt-4">
                         {selectedProduct.is_flash_sale_active && (
                           <span className="inline-flex rounded-full bg-gradient-to-r from-[#1e40af]/20 to-[#3b82f6]/20 px-3 py-1 text-xs font-bold text-blue-300">
@@ -783,19 +885,29 @@ export default function GameShow() {
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={!resolvedTargetId || checkState === 'checking'}
+                          disabled={
+                            !resolvedTargetId ||
+                            checkState === 'checking' ||
+                            checkState === 'pending' ||
+                            isAccountVerified
+                          }
                           onClick={() => void runAccountCheck(false)}
-                          className="w-full h-12 rounded-2xl border-blue-500/50 bg-[#1a1c23] text-blue-300 hover:bg-blue-500/10 hover:text-white font-semibold cursor-pointer"
+                          className="w-full h-12 rounded-2xl border-blue-500/50 bg-[#1a1c23] text-blue-300 hover:bg-blue-500/10 hover:text-white font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                          {checkState === 'checking' ? (
+                          {checkState === 'checking' || checkState === 'pending' ? (
                             <>
                               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                              Mengecek ID Player...
+                              Sedang Mengecek ID...
+                            </>
+                          ) : isAccountVerified ? (
+                            <>
+                              <CheckCircle2 className="mr-2 h-4 w-4 text-emerald-400" />
+                              ID Player Tervalidasi
                             </>
                           ) : (
                             <>
                               <Search className="mr-2 h-4 w-4" />
-                              {checkState === 'pending' ? 'Cek Ulang Status ID' : 'Cek ID Player'}
+                              Cek ID Player
                             </>
                           )}
                         </Button>
@@ -833,13 +945,80 @@ export default function GameShow() {
                       </div>
                     )}
 
+                    {/* Redeem Kode Kupon / Promo Sebelum Checkout */}
+                    <div className="space-y-2.5 rounded-2xl border border-[#2a2d39] bg-[#1a1c23] p-4">
+                      <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        <Tag className="h-3.5 w-3.5 text-blue-400" />
+                        Kode Kupon / Promo (Opsional)
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={promoCodeInput}
+                          disabled={checkingPromo || Boolean(appliedPromo)}
+                          onChange={(e) => {
+                            setPromoCodeInput(e.target.value.toUpperCase());
+                            if (promoError) setPromoError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void validatePromoCode();
+                            }
+                          }}
+                          placeholder="Masukkan kode kupon"
+                          className="flex-1 min-w-0 h-11 px-3.5 bg-[#232631] border border-[#3a3d49] text-sm text-white placeholder:text-[#8a8f9e] focus:border-blue-500 rounded-xl transition-all disabled:opacity-70"
+                        />
+                        {appliedPromo ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={clearPromoCode}
+                            className="h-11 px-3.5 rounded-xl border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20 hover:text-white cursor-pointer"
+                          >
+                            <X className="h-4 w-4 mr-1" />
+                            Hapus
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            disabled={!promoCodeInput.trim() || checkingPromo}
+                            onClick={() => void validatePromoCode()}
+                            className="h-11 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {checkingPromo ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Cek Kupon'}
+                          </Button>
+                        )}
+                      </div>
+
+                      {appliedPromo && (
+                        <div className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" />
+                          <div>
+                            <div className="font-semibold text-emerald-300">{appliedPromo.message}</div>
+                            <div className="text-[11px] text-emerald-200/80 mt-0.5">
+                              Total setelah kupon: <strong className="text-white">Rp {appliedPromo.final_amount.toLocaleString('id-ID')}</strong>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {promoError && (
+                        <div className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+                          <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-red-400" />
+                          <div>{promoError}</div>
+                        </div>
+                      )}
+                    </div>
+
                     <Button
-                      className="w-full h-14 bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-blue-700 hover:to-blue-500 text-white font-bold rounded-2xl text-lg shadow-lg shadow-blue-500/30 transition-all"
+                      className="w-full h-14 bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-blue-700 hover:to-blue-500 text-white font-bold rounded-2xl text-lg shadow-lg shadow-blue-500/30 transition-all cursor-pointer"
                       disabled={!resolvedTargetId || !selectedProduct.in_stock || (mustVerifyAccount && !isAccountVerified)}
                       onClick={() => {
                         if (!selectedProduct || !resolvedTargetId || !selectedProduct.in_stock) return;
                         if (mustVerifyAccount && !isAccountVerified) return;
-                        const url = `/checkout?product_id=${selectedProduct.id}&target_user_id=${encodeURIComponent(resolvedTargetId)}`;
+                        const promoQuery = appliedPromo ? `&discount_code=${encodeURIComponent(appliedPromo.code)}` : '';
+                        const url = `/checkout?product_id=${selectedProduct.id}&target_user_id=${encodeURIComponent(resolvedTargetId)}${promoQuery}`;
                         router.visit(url);
                       }}
                     >
