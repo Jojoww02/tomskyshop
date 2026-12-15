@@ -75,6 +75,7 @@ return [
         'merchant_id' => (int) env('SHOPEEPAY_MERCHANT_ID', 0),
         'store_id' => (int) env('SHOPEEPAY_STORE_ID', 0),
         'qris_static' => env('SHOPEEPAY_QRIS_STATIC', ''),
+        'display_name' => env('SHOPEEPAY_DISPLAY_NAME', 'TomSkyShop'),
         'detector_url' => env('SHOPEEPAY_DETECTOR_URL', ''),
         'detector_api_key' => env('SHOPEEPAY_DETECTOR_API_KEY', ''),
         'expires_minutes' => (int) env('SHOPEEPAY_QRIS_EXPIRES_MINUTES', 15),

@@ -22,6 +22,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -37,6 +38,7 @@ class OrderController extends Controller
             'product_id' => ['required', 'integer'],
             'target_user_id' => ['required', 'string', 'max:100'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'discount_code' => ['nullable', 'string', 'max:50'],
         ]);
 
         $product = Product::query()
@@ -67,6 +69,27 @@ class OrderController extends Controller
         $unitPrice = (int) $tierPricing['member_price'];
         $regularUnitPrice = (int) $tierPricing['regular_price'];
         $totalAmount = $unitPrice * $quantity;
+
+        $appliedPromoPayload = null;
+        $promoError = null;
+        $rawDiscountCode = !empty($data['discount_code']) ? strtoupper(trim((string) $data['discount_code'])) : '';
+        if ($rawDiscountCode !== '') {
+            $promo = Promo::query()->valid()->where('code', $rawDiscountCode)->first();
+            $minOrder = $promo ? (int) round((float) $promo->min_order_amount) : 0;
+            if (!$promo || !$promo->isValid()) {
+                $promoError = 'Kode kupon yang dipilih sudah tidak valid atau kedaluwarsa.';
+            } elseif ($totalAmount < $minOrder) {
+                $promoError = 'Minimal transaksi untuk kupon ' . $promo->code . ' adalah Rp ' . number_format($minOrder, 0, ',', '.') . '.';
+            } else {
+                $promoDiscountAmount = (int) round((float) $promo->calculateDiscount($totalAmount));
+                $appliedPromoPayload = [
+                    'code' => $promo->code,
+                    'name' => $promo->name,
+                    'discount_amount' => $promoDiscountAmount,
+                    'final_amount' => max(0, $totalAmount - $promoDiscountAmount),
+                ];
+            }
+        }
 
         $paymentMethods = PaymentMethod::query()
             ->active()
@@ -117,6 +140,9 @@ class OrderController extends Controller
                 'membership_unit_savings' => $tierPricing['savings'],
             ],
             'paymentMethods' => $paymentMethods,
+            'appliedPromo' => $appliedPromoPayload,
+            'promoError' => $promoError,
+            'manualAccounts' => array_values((array) config('services.wallet.manual_accounts', [])),
             'buyerWallet' => $buyer ? [
                 'id' => $buyer->id,
                 'balance' => (int) $buyer->balance,
@@ -142,6 +168,9 @@ class OrderController extends Controller
             'payment_method' => ['required', 'string', 'max:50'],
             'discount_code' => ['nullable', 'string', 'max:50'],
             'buyer_phone' => ['nullable', 'string', 'max:25'],
+            'manual_bank' => ['nullable', 'string', 'in:BCA,BRI,MANDIRI,BNI,EWALLET'],
+            'sender_name' => ['nullable', 'string', 'max:120'],
+            'payment_proof_url' => ['nullable', 'string', 'max:500'],
         ]);
 
         $user = $request->user();
@@ -302,6 +331,11 @@ class OrderController extends Controller
 
                 $paidWithWallet = true;
             } else {
+                $isManualTransfer = $paymentMethod->code === 'manual_transfer';
+                $initialProofUrl = ($isManualTransfer && !empty($data['payment_proof_url']))
+                    ? trim((string) $data['payment_proof_url'])
+                    : null;
+
                 $order = Order::create([
                     'order_number' => Order::generateOrderNumber(),
                     'user_id' => $userId,
@@ -322,11 +356,17 @@ class OrderController extends Controller
                     'payment_status' => Order::PAYMENT_STATUS_UNPAID,
                     'flow_status' => Order::FLOW_WAITING_PAYMENT,
                     'payment_method' => $paymentMethod->code,
+                    'payment_proof_url' => $initialProofUrl,
                     'paid_at' => null,
-                    'admin_notes' => 'Menunggu pembayaran dari Payment Gateway',
+                    'admin_notes' => $isManualTransfer
+                        ? 'Menunggu transfer manual & verifikasi bukti transfer oleh Admin'
+                        : 'Menunggu pembayaran dari Payment Gateway',
                 ]);
 
-                $paymentGateway->createPendingPayment($order, $paymentMethod);
+                $paymentGateway->createPendingPayment($order, $paymentMethod, [
+                    'manual_bank' => $data['manual_bank'] ?? 'BCA',
+                    'sender_name' => $data['sender_name'] ?? null,
+                ]);
             }
 
             if ($appliedPromo) {
@@ -425,6 +465,7 @@ class OrderController extends Controller
                 'payment_status' => $order->payment_status,
                 'flow_status' => $order->flow_status,
                 'payment_method' => $order->payment_method,
+                'payment_proof_url' => $order->payment_proof_url,
                 'target_user_id' => $order->target_user_id,
                 'target_nickname' => $order->target_nickname,
                 'buyer_phone' => $order->buyer_phone,
@@ -460,6 +501,7 @@ class OrderController extends Controller
                 ] : null,
             ],
             'simulatorEnabled' => $paymentGateway->isSimulatorEnabled(),
+            'manualAccounts' => array_values((array) config('services.wallet.manual_accounts', [])),
         ]);
     }
 
@@ -545,6 +587,7 @@ class OrderController extends Controller
             'status' => $order->status,
             'payment_status' => $order->payment_status,
             'flow_status' => $order->flow_status,
+            'payment_proof_url' => $order->payment_proof_url,
             'paid_at' => $order->paid_at,
             'refunded_at' => $order->refunded_at,
             'digiflazz_status' => $order->digiflazz_status,
@@ -633,5 +676,115 @@ class OrderController extends Controller
         }
 
         return redirect()->route('orders.show', ['orderNumber' => $order->order_number]);
+    }
+
+    public function uploadPaymentProof(
+        Request $request,
+        string $orderNumber,
+        FonnteService $fonnte,
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'sender_name' => ['required', 'string', 'max:120'],
+            'payment_proof_url' => ['nullable', 'string', 'max:500'],
+            'proof_file' => ['nullable', 'image', 'max:4096'],
+            'manual_bank' => ['nullable', 'string', 'in:BCA,BRI,MANDIRI,BNI,EWALLET'],
+        ]);
+
+        $order = Order::query()
+            ->with(['payment', 'product'])
+            ->where('order_number', $orderNumber)
+            ->where('user_id', $request->user()->id)
+            ->firstOrFail();
+
+        if ($order->payment_method !== 'manual_transfer') {
+            return back()->withErrors(['payment_proof_url' => 'Order ini tidak menggunakan metode transfer manual.']);
+        }
+
+        if ($order->payment_status !== Order::PAYMENT_STATUS_UNPAID || $order->status !== Order::STATUS_PENDING) {
+            return back()->withErrors(['payment_proof_url' => 'Status order sudah tidak lagi menunggu konfirmasi bukti transfer.']);
+        }
+
+        $hasUploadedFile = $request->hasFile('proof_file');
+        $proofText = trim((string) ($validated['payment_proof_url'] ?? ''));
+
+        if (!$hasUploadedFile && $proofText === '' && empty($order->payment_proof_url)) {
+            return back()->withErrors([
+                'payment_proof_url' => 'Silakan unggah foto bukti transfer atau isi link / nomor referensi bank.',
+            ]);
+        }
+
+        $storedFilePath = null;
+        $resolvedProofUrl = $order->payment_proof_url;
+
+        if ($hasUploadedFile) {
+            $storedFilePath = $request->file('proof_file')->store('payment-proofs/' . $order->order_number, 'local');
+            $resolvedProofUrl = '/orders/' . $order->order_number . '/payment-proof-file?t=' . time();
+        } elseif ($proofText !== '') {
+            $resolvedProofUrl = $proofText;
+        }
+
+        DB::transaction(function () use ($order, $validated, $resolvedProofUrl, $storedFilePath) {
+            $lockedOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $lockedPayment = Payment::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
+
+            $lockedOrder->update([
+                'payment_proof_url' => $resolvedProofUrl,
+            ]);
+
+            if ($lockedPayment) {
+                $meta = is_array($lockedPayment->metadata) ? $lockedPayment->metadata : [];
+                $meta['sender_name'] = trim((string) $validated['sender_name']);
+                $meta['proof_submitted_at'] = now()->toIso8601String();
+                if ($storedFilePath !== null) {
+                    $meta['proof_storage_path'] = $storedFilePath;
+                }
+                if (!empty($validated['manual_bank'])) {
+                    $accounts = (array) config('services.wallet.manual_accounts', []);
+                    $bankKey = strtoupper(trim((string) $validated['manual_bank']));
+                    if (isset($accounts[$bankKey])) {
+                        $meta['manual_bank'] = (string) $accounts[$bankKey]['bank'];
+                        $meta['manual_bank_label'] = (string) ($accounts[$bankKey]['label'] ?? $accounts[$bankKey]['bank']);
+                        $meta['account_number'] = (string) $accounts[$bankKey]['account_number'];
+                        $meta['account_name'] = (string) $accounts[$bankKey]['account_name'];
+                    }
+                }
+
+                $lockedPayment->update(['metadata' => $meta]);
+            }
+        });
+
+        $adminPhone = trim((string) config('services.fonnte.admin_phone', ''));
+        if ($adminPhone !== '') {
+            $payable = (int) ($order->payment?->metadata['payable_amount'] ?? round((float) ($order->payment?->amount ?? $order->final_amount)));
+            $fonnte->sendMessage($adminPhone, implode("\n", [
+                '[TomSkyShop] Konfirmasi Bukti Transfer Order Masuk',
+                "Invoice: {$order->order_number}",
+                'Produk: ' . ($order->product?->name ?? '-'),
+                'Pengirim: ' . trim((string) $validated['sender_name']),
+                'Nominal Tagihan: Rp' . number_format($payable, 0, ',', '.'),
+                'Silakan cek & approve di Panel Admin: /admin/orders/' . $order->order_number,
+            ]));
+        }
+
+        return redirect()
+            ->route('orders.show', ['orderNumber' => $order->order_number])
+            ->with('success', 'Bukti transfer berhasil dikirim. Admin akan segera memverifikasi pembayaran Anda.');
+    }
+
+    public function paymentProofFile(Request $request, string $orderNumber)
+    {
+        $order = Order::query()
+            ->with(['payment'])
+            ->where('order_number', $orderNumber)
+            ->firstOrFail();
+
+        $user = $request->user();
+        $isAdmin = $user && ($user->role === 'admin' || (bool) ($user->is_admin ?? false));
+        abort_unless($user && ($user->id === $order->user_id || $isAdmin), 403);
+
+        $storagePath = $order->payment?->metadata['proof_storage_path'] ?? null;
+        abort_unless(is_string($storagePath) && $storagePath !== '' && Storage::disk('local')->exists($storagePath), 404);
+
+        return Storage::disk('local')->response($storagePath);
     }
 }

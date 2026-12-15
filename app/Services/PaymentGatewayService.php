@@ -59,7 +59,7 @@ class PaymentGatewayService
     /**
      * Buat tagihan Payment berstatus pending saat order baru dibuat (belum potong saldo Digiflazz).
      */
-    public function createPendingPayment(Order $order, PaymentMethod $paymentMethod): Payment
+    public function createPendingPayment(Order $order, PaymentMethod $paymentMethod, array $extraContext = []): Payment
     {
         $prefix = strtoupper($paymentMethod->code);
         $paymentNumber = "PG-{$prefix}-" . now()->format('YmdHis') . '-' . Str::upper(Str::random(5));
@@ -76,7 +76,36 @@ class PaymentGatewayService
         $paymentReference = null;
         $paymentAmount = (float) $order->final_amount;
 
-        if ($this->shopeePayQris->isQrisMethod($paymentMethod->code) && $paymentAmount > 0) {
+        if ($paymentMethod->code === 'manual_transfer') {
+            $accounts = (array) config('services.wallet.manual_accounts', []);
+            $bankKey = strtoupper(trim((string) ($extraContext['manual_bank'] ?? 'BCA')));
+            $selectedAccount = $accounts[$bankKey] ?? ($accounts['BCA'] ?? (reset($accounts) ?: [
+                'bank' => 'BCA',
+                'label' => 'BCA',
+                'account_number' => '6871385316',
+                'account_name' => 'Muhammad Pratomo',
+            ]));
+
+            $baseAmount = max(0, (int) ($order->sell_price_rupiah ?: round((float) $order->final_amount)));
+            $uniqueCode = $baseAmount > 0 ? random_int(11, 499) : 0;
+            $payableAmount = $baseAmount + $uniqueCode;
+
+            $metadata = array_merge($metadata, [
+                'gateway_driver' => 'manual_transfer',
+                'manual_bank' => (string) ($selectedAccount['bank'] ?? $bankKey),
+                'manual_bank_label' => (string) ($selectedAccount['label'] ?? ($selectedAccount['bank'] ?? $bankKey)),
+                'account_number' => (string) ($selectedAccount['account_number'] ?? ''),
+                'account_name' => (string) ($selectedAccount['account_name'] ?? 'Muhammad Pratomo'),
+                'base_amount' => $baseAmount,
+                'unique_code' => $uniqueCode,
+                'payable_amount' => $payableAmount,
+                'sender_name' => !empty($extraContext['sender_name']) ? trim((string) $extraContext['sender_name']) : null,
+                'proof_submitted_at' => !empty($order->payment_proof_url) ? now()->toIso8601String() : null,
+                'expires_at' => now()->addHours(24)->toIso8601String(),
+            ]);
+
+            $paymentAmount = (float) $payableAmount;
+        } elseif ($this->shopeePayQris->isQrisMethod($paymentMethod->code) && $paymentAmount > 0) {
             $qrisMeta = $this->shopeePayQris->buildOrderQrisMetadata($order);
             $metadata = array_merge($metadata, $qrisMeta);
             $paymentAmount = (float) $qrisMeta['qris_amount'];

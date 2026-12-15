@@ -249,7 +249,7 @@ class ShopeePayQrisTest extends TestCase
         $this->seed(\Database\Seeders\GameTopUpSeeder::class);
 
         $activeCodes = PaymentMethod::query()->active()->orderBy('code')->pluck('code')->all();
-        $this->assertSame(['qris', 'wallet'], $activeCodes);
+        $this->assertSame(['manual_transfer', 'qris', 'wallet'], $activeCodes);
 
         // Dummy promos & dummy unlinked products from seeder must remain inactive in production
         $this->assertSame(0, \App\Models\Promo::query()->where('is_active', true)->count());
@@ -295,5 +295,128 @@ class ShopeePayQrisTest extends TestCase
                 'payment_method' => 'dana',
             ])
             ->assertNotFound();
+    }
+
+    public function test_qris_display_name_is_tomskyshop_and_detector_auth_expired_falls_back_to_direct_token(): void
+    {
+        $qris = app(ShopeePayQrisService::class);
+        $warkopBody = implode('', [
+            $qris->encodeTlv('00', '01'),
+            $qris->encodeTlv('01', '11'),
+            $qris->encodeTlv('26', '0016ID.CO.SHOPEE.WWW01189360091800233935420208233935420303UMI'),
+            $qris->encodeTlv('51', '0014ID.CO.QRIS.WWW0215ID10265561349000303UMI'),
+            $qris->encodeTlv('52', '5411'),
+            $qris->encodeTlv('53', '360'),
+            $qris->encodeTlv('58', 'ID'),
+            $qris->encodeTlv('59', 'Warkop Tomsky'),
+            $qris->encodeTlv('60', 'BEKASI'),
+            $qris->encodeTlv('61', '17411'),
+        ]) . '6304';
+        $warkopStaticQris = $warkopBody . $qris->crc16($warkopBody);
+
+        config([
+            'services.shopeepay.qris_static' => $warkopStaticQris,
+            'services.shopeepay.display_name' => 'TomSkyShop',
+            'services.shopeepay.detector_url' => 'http://127.0.0.1:3002',
+            'services.shopeepay.detector_api_key' => 'test-detector-key',
+            'services.shopeepay.token' => 'B:FRESH-ENV-TOKEN-999',
+        ]);
+
+        $user = User::factory()->create();
+        $category = Category::create(['name' => 'MOBA', 'slug' => 'moba-2', 'icon' => 'gamepad']);
+        $game = Game::create([
+            'name' => 'Mobile Legends',
+            'slug' => 'mobile-legends-2',
+            'category_id' => $category->id,
+            'is_active' => true,
+            'sort_order' => 1,
+        ]);
+        $product = Product::create([
+            'game_id' => $game->id,
+            'name' => 'MOBILE LEGENDS 5 Diamond',
+            'slug' => 'ml-5-diamond-test',
+            'buyer_sku_code' => 'ml5',
+            'price' => 2000,
+            'digiflazz_base_price' => 1500,
+            'package_type' => 'diamonds',
+            'game_currency_amount' => '5',
+            'is_active' => true,
+            'stock' => -1,
+        ]);
+        PaymentMethod::updateOrCreate(
+            ['code' => 'qris'],
+            [
+                'name' => 'QRIS ShopeePay',
+                'type' => 'qris',
+                'min_amount' => 1000,
+                'is_active' => true,
+                'sort_order' => 1,
+            ],
+        );
+
+        $this->actingAs($user)->post('/orders', [
+            'product_id' => $product->id,
+            'target_user_id' => '30627462 (2044)',
+            'quantity' => 1,
+            'payment_method' => 'qris',
+        ])->assertRedirect();
+
+        $order = Order::with('payment')->latest('id')->firstOrFail();
+        $this->assertSame('TomSkyShop', $order->payment->metadata['qris_merchant_name']);
+
+        $expectedQrisAmount = (int) $order->payment->metadata['qris_amount'];
+        $shopeeFormattedAmount = number_format($expectedQrisAmount, 0, ',', '.');
+
+        // External detector returns 503 AUTH_EXPIRED, AND ShopeePay Partner response includes keywords like authCode/expiredTime/token
+        Http::fake([
+            'http://127.0.0.1:3002/check-payment*' => Http::response([
+                'success' => false,
+                'error' => 'AUTH_EXPIRED',
+                'message' => 'ShopeePay merchant session perlu diperbarui',
+            ], 503),
+            ShopeePayQrisService::PARTNER_TX_LIST_URL => Http::response([
+                'code' => 0,
+                'msg' => '',
+                'data' => [
+                    'nextPageToken' => 'page-token-xyz',
+                    'list' => [
+                        [
+                            'transactionId' => '777888999111',
+                            'externalTransactionId' => 'EXT-AUTH-TOKEN-1',
+                            'authCode' => 'AUTH-OK-200',
+                            'expiredTime' => time() + 600,
+                            'loginSession' => 'active',
+                            'createTime' => time(),
+                            'merchantId' => 21859000,
+                            'storeId' => 23393542,
+                            'amount' => $shopeeFormattedAmount,
+                            'status' => 3,
+                            'paymentMethodName' => 'QRIS',
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://api.digiflazz.com/v1/transaction' => fn ($req) => Http::response([
+                'data' => [
+                    'ref_id' => $req['ref_id'],
+                    'customer_no' => $req['customer_no'],
+                    'buyer_sku_code' => 'ml5',
+                    'message' => 'Transaksi Sukses',
+                    'status' => 'Sukses',
+                    'rc' => '00',
+                    'sn' => 'SN-FALLBACK-OK',
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($user)
+            ->getJson('/orders/' . $order->order_number . '/status?force=1')
+            ->assertOk()
+            ->assertJson([
+                'status' => Order::STATUS_COMPLETED,
+                'payment_status' => Order::PAYMENT_STATUS_PAID,
+                'digiflazz_sn' => 'SN-FALLBACK-OK',
+                'gateway_warning' => null,
+            ]);
     }
 }

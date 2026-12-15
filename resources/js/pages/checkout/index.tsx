@@ -44,6 +44,20 @@ interface BuyerWalletCheckout {
   status: string;
 }
 
+interface AppliedPromoCheckout {
+  code: string;
+  name: string;
+  discount_amount: number;
+  final_amount: number;
+}
+
+interface ManualAccountOption {
+  bank: string;
+  label?: string;
+  account_number: string;
+  account_name: string;
+}
+
 type CheckoutPageProps = PageProps<{
   product: ProductCheckout;
   game: GameCheckout | null;
@@ -61,6 +75,9 @@ type CheckoutPageProps = PageProps<{
     membership_unit_savings?: number;
   };
   paymentMethods: PaymentMethodOption[];
+  appliedPromo?: AppliedPromoCheckout | null;
+  promoError?: string | null;
+  manualAccounts?: ManualAccountOption[];
   buyerWallet?: BuyerWalletCheckout | null;
 }>;
 
@@ -69,12 +86,25 @@ function formatRupiah(value: number) {
 }
 
 export default function CheckoutIndex() {
-  const { product, game, target_user_id, target_nickname, account_verified, quantity, pricing, paymentMethods, buyerWallet } =
-    usePage<CheckoutPageProps>().props;
+  const {
+    product,
+    game,
+    target_user_id,
+    target_nickname,
+    account_verified,
+    quantity,
+    pricing,
+    paymentMethods,
+    appliedPromo,
+    promoError,
+    manualAccounts = [],
+    buyerWallet,
+  } = usePage<CheckoutPageProps>().props;
 
   const walletBalance = Number(buyerWallet?.balance ?? 0);
+  const initialPayableTotal = appliedPromo ? appliedPromo.final_amount : pricing.total_amount;
   const defaultMethod =
-    paymentMethods.find((m) => m.code === 'wallet' && walletBalance >= pricing.total_amount)?.code ??
+    paymentMethods.find((m) => m.code === 'wallet' && walletBalance >= initialPayableTotal)?.code ??
     paymentMethods.find((m) => m.code !== 'wallet')?.code ??
     paymentMethods[0]?.code ??
     '';
@@ -84,12 +114,19 @@ export default function CheckoutIndex() {
     target_user_id,
     quantity,
     payment_method: defaultMethod,
-    discount_code: '',
+    discount_code: appliedPromo?.code ?? '',
     buyer_phone: buyerWallet?.phone ?? '',
+    manual_bank: manualAccounts[0]?.bank ?? 'BCA',
+    sender_name: '',
+    payment_proof_url: '',
   });
 
-  const estimatedTotal = Math.round(pricing.unit_price) * form.data.quantity;
+  const subtotalBeforeCoupon = Math.round(pricing.unit_price) * form.data.quantity;
+  const couponDiscount = appliedPromo ? Math.min(subtotalBeforeCoupon, appliedPromo.discount_amount) : 0;
+  const estimatedTotal = Math.max(0, subtotalBeforeCoupon - couponDiscount);
   const walletInsufficient = form.data.payment_method === 'wallet' && walletBalance < estimatedTotal;
+  const selectedManualAccount =
+    manualAccounts.find((a) => a.bank === form.data.manual_bank) ?? manualAccounts[0] ?? null;
 
   return (
     <AppLayout
@@ -234,9 +271,11 @@ export default function CheckoutIndex() {
                               {m.code === 'wallet' ? (
                                 walletBalance >= estimatedTotal
                                   ? 'Potong saldo instan & langsung proses ke akun game tanpa menunggu'
-                                  : 'Saldo belum mencukupi untuk nominal ini — silakan isi saldo atau gunakan QRIS'
+                                  : 'Saldo belum mencukupi untuk nominal ini — silakan isi saldo atau gunakan QRIS / Transfer Manual'
                               ) : m.code === 'qris' ? (
                                 'Mendukung ShopeePay, GoPay, DANA, OVO, & semua Mobile Banking (Verifikasi Otomatis)'
+                              ) : m.code === 'manual_transfer' ? (
+                                'Transfer BCA / BRI / Mandiri / BNI / OVO / DANA / GoPay a.n. Muhammad Pratomo + Verifikasi Bukti Transfer Admin'
                               ) : (
                                 <>
                                   {m.type.toUpperCase()}
@@ -249,34 +288,102 @@ export default function CheckoutIndex() {
                         </button>
                       ))}
                     </div>
-                    {walletInsufficient && !form.data.discount_code && (
+                    {walletInsufficient && (
                       <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
                         Saldo Wallet Anda ({formatRupiah(walletBalance)}) kurang dari total belanja ({formatRupiah(estimatedTotal)}).{' '}
                         <Link href="/wallet" className="font-semibold underline text-white">
                           Isi saldo di sini
                         </Link>{' '}
-                        atau pilih metode QRIS.
+                        atau pilih metode QRIS / Transfer Manual.
                       </div>
                     )}
                     {form.errors.payment_method && <div className="text-sm text-red-400">{form.errors.payment_method}</div>}
                   </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="discount_code" className="text-white">Kode Kupon / Promo (opsional)</Label>
-                    <Input
-                      id="discount_code"
-                      placeholder="Masukkan kode kupon resmi (contoh: HEMAT5)"
-                      value={form.data.discount_code}
-                      onChange={(e) => form.setData('discount_code', e.target.value.toUpperCase())}
-                      className="bg-[#1a1c23] border-[#2a2d39] text-white placeholder:text-[#8a8f9e] focus:border-blue-500"
-                    />
-                    {form.errors.discount_code && <div className="text-sm text-red-400">{form.errors.discount_code}</div>}
-                  </div>
+                  {/* Pilihan Rekening Tujuan Transfer Manual (Flow Sama Seperti Isi Saldo Manual) */}
+                  {form.data.payment_method === 'manual_transfer' && manualAccounts.length > 0 && (
+                    <div className="space-y-4 rounded-2xl border border-blue-500/30 bg-[#1a1c23] p-5">
+                      <div>
+                        <Label className="text-white font-semibold">Pilih Bank / E-Wallet Tujuan Transfer</Label>
+                        <p className="text-xs text-[#8a8f9e] mt-1">
+                          Transfer sesuai nominal unik yang muncul di halaman invoice, lalu unggah bukti transfer untuk di-approve Admin.
+                        </p>
+                      </div>
+
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {manualAccounts.map((acc) => {
+                          const active = form.data.manual_bank === acc.bank;
+                          return (
+                            <button
+                              key={acc.bank}
+                              type="button"
+                              onClick={() => form.setData('manual_bank', acc.bank)}
+                              className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
+                                active
+                                  ? 'border-blue-500 bg-blue-600/15 shadow-md shadow-blue-500/10'
+                                  : 'border-[#2a2d39] bg-[#232631] hover:border-blue-500/50'
+                              }`}
+                            >
+                              <div className="text-sm font-bold text-white">{acc.label ?? acc.bank}</div>
+                              <div className="mt-1 font-mono text-xs text-blue-300">{acc.account_number}</div>
+                              <div className="mt-0.5 text-[11px] text-slate-400">a.n. {acc.account_name}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {selectedManualAccount && (
+                        <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-xs text-blue-100 space-y-1">
+                          <div>
+                            Rekening Tujuan <strong>{selectedManualAccount.label ?? selectedManualAccount.bank}</strong>:{' '}
+                            <strong className="font-mono text-white">{selectedManualAccount.account_number}</strong> a.n.{' '}
+                            <strong>{selectedManualAccount.account_name}</strong>
+                          </div>
+                          <div className="text-[11px] text-blue-200/80">
+                            Jika memakai M-Banking harap sertakan keterangan: <strong>Pembelian Skin/diamond ({product.name})</strong>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="sender_name" className="text-xs text-slate-200">
+                            Nama Pengirim Rekening (Opsional)
+                          </Label>
+                          <Input
+                            id="sender_name"
+                            placeholder="Nama pemilik rekening pengirim"
+                            value={form.data.sender_name}
+                            onChange={(e) => form.setData('sender_name', e.target.value)}
+                            className="bg-[#232631] border-[#3a3d49] text-white placeholder:text-[#8a8f9e]"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="payment_proof_url" className="text-xs text-slate-200">
+                            Link Bukti / No. Ref (Bisa diisi setelah Buat Order)
+                          </Label>
+                          <Input
+                            id="payment_proof_url"
+                            placeholder="https://... atau unggah foto di halaman invoice"
+                            value={form.data.payment_proof_url}
+                            onChange={(e) => form.setData('payment_proof_url', e.target.value)}
+                            className="bg-[#232631] border-[#3a3d49] text-white placeholder:text-[#8a8f9e]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {form.errors.discount_code && (
+                    <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+                      {form.errors.discount_code}
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-end">
                     <Button
-                      disabled={form.processing || !product.in_stock || !form.data.payment_method || (walletInsufficient && !form.data.discount_code)}
-                      className="bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-[#3b82f6] hover:to-[#60a5fa] text-white"
+                      disabled={form.processing || !product.in_stock || !form.data.payment_method || walletInsufficient}
+                      className="bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-[#3b82f6] hover:to-[#60a5fa] text-white cursor-pointer"
                       onClick={(e) => {
                         e.preventDefault();
                         form.post('/orders');
@@ -286,7 +393,9 @@ export default function CheckoutIndex() {
                         ? 'Memproses...'
                         : form.data.payment_method === 'wallet'
                           ? 'Bayar Sekarang dengan Saldo Wallet'
-                          : 'Buat Order'}
+                          : form.data.payment_method === 'manual_transfer'
+                            ? 'Buat Order & Lihat Instruksi Transfer'
+                            : 'Buat Order'}
                     </Button>
                   </div>
                 </div>
@@ -319,10 +428,26 @@ export default function CheckoutIndex() {
                     <span>Quantity</span>
                     <span className="text-white">{form.data.quantity}</span>
                   </div>
+                  {appliedPromo && (
+                    <div className="flex items-center justify-between text-emerald-400">
+                      <span>Kupon ({appliedPromo.code})</span>
+                      <span>-{formatRupiah(couponDiscount)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between border-t border-[#2a2d39] pt-3 text-[#8a8f9e]">
-                    <span>Total</span>
-                    <span className="text-white font-bold">{formatRupiah(pricing.unit_price * form.data.quantity)}</span>
+                    <span>Total Bayar</span>
+                    <span className="text-white font-bold text-base">{formatRupiah(estimatedTotal)}</span>
                   </div>
+                  {appliedPromo && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                      ✓ Kupon <strong>{appliedPromo.code}</strong> ({appliedPromo.name}) aktif dan sudah tervalidasi.
+                    </div>
+                  )}
+                  {promoError && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                      {promoError}
+                    </div>
+                  )}
                   {(!pricing.membership_tier || pricing.membership_tier === 'regular') && (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
                       Ingin harga otomatis lebih hemat hingga 3% di semua game?{' '}
@@ -331,9 +456,6 @@ export default function CheckoutIndex() {
                       </Link>
                     </div>
                   )}
-                  <div className="text-xs text-[#8a8f9e]">
-                    Diskon kupon tambahan (bila ada) akan dihitung saat order dibuat.
-                  </div>
                 </div>
               </CardContent>
             </Card>
