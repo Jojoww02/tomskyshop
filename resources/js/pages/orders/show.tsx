@@ -1,12 +1,15 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
 import { PageProps } from '@/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import axios from 'axios';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import {
+  Building2,
   Check,
   CheckCircle2,
   Clock,
@@ -17,6 +20,7 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Upload,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -38,6 +42,19 @@ interface PaymentMetadata {
   qris_merchant_city?: string | null;
   qris_ready?: boolean;
   qris_warning?: string | null;
+  manual_bank?: string | null;
+  manual_bank_label?: string | null;
+  payable_amount?: number;
+  sender_name?: string | null;
+  proof_submitted_at?: string | null;
+  rejection_reason?: string | null;
+}
+
+interface ManualAccountOption {
+  bank: string;
+  label?: string;
+  account_number: string;
+  account_name: string;
 }
 
 interface OrderDetail {
@@ -47,6 +64,7 @@ interface OrderDetail {
   payment_status: string;
   flow_status?: string | null;
   payment_method: string | null;
+  payment_proof_url?: string | null;
   target_user_id: string;
   target_nickname?: string | null;
   buyer_phone?: string | null;
@@ -78,6 +96,7 @@ interface OrderDetail {
 type OrderShowProps = PageProps<{
   order: OrderDetail;
   simulatorEnabled?: boolean;
+  manualAccounts?: ManualAccountOption[];
 }>;
 
 function formatRupiah(value: number) {
@@ -96,20 +115,48 @@ function formatCountdown(expiresIso?: string | null): string | null {
 }
 
 export default function OrderShow() {
-  const { order, simulatorEnabled, auth } = usePage<OrderShowProps>().props;
+  const { order, simulatorEnabled, manualAccounts = [], auth } = usePage<OrderShowProps>().props;
   const [liveOrder, setLiveOrder] = useState<OrderDetail>(order);
   const [simulating, setSimulating] = useState<'success' | 'expired' | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedAmount, setCopiedAmount] = useState(false);
+  const [copiedAccount, setCopiedAccount] = useState(false);
   const [checkingNow, setCheckingNow] = useState(false);
   const [gatewayWarning, setGatewayWarning] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<string | null>(() => formatCountdown(order.payment?.metadata?.expires_at));
 
   const isAdmin = Boolean(auth?.user?.is_admin || auth?.user?.role === 'admin');
   const isQrisOrder = liveOrder.payment_method === 'qris' || liveOrder.payment_method === 'shopeepay';
+  const isManualTransferOrder = liveOrder.payment_method === 'manual_transfer';
   const qrisPayload = liveOrder.payment?.metadata?.qris_payload ?? null;
   const qrisAmount = liveOrder.payment?.metadata?.qris_amount ?? liveOrder.payment?.amount ?? liveOrder.final_amount;
+  const manualPayableAmount =
+    liveOrder.payment?.metadata?.payable_amount ?? liveOrder.payment?.amount ?? liveOrder.final_amount;
   const uniqueCode = liveOrder.payment?.metadata?.unique_code ?? 0;
+
+  const proofForm = useForm<{
+    sender_name: string;
+    payment_proof_url: string;
+    proof_file: File | null;
+    manual_bank: string;
+  }>({
+    sender_name: order.payment?.metadata?.sender_name ?? '',
+    payment_proof_url:
+      order.payment_proof_url && !order.payment_proof_url.startsWith('/orders/') ? order.payment_proof_url : '',
+    proof_file: null,
+    manual_bank: order.payment?.metadata?.manual_bank ?? manualAccounts[0]?.bank ?? 'BCA',
+  });
+
+  const activeManualAccount =
+    manualAccounts.find((a) => a.bank === proofForm.data.manual_bank) ??
+    (liveOrder.payment?.metadata?.account_number
+      ? {
+          bank: liveOrder.payment.metadata.manual_bank ?? 'BCA',
+          label: liveOrder.payment.metadata.manual_bank_label ?? liveOrder.payment.metadata.manual_bank ?? 'BCA',
+          account_number: liveOrder.payment.metadata.account_number,
+          account_name: liveOrder.payment.metadata.account_name ?? 'Muhammad Pratomo',
+        }
+      : manualAccounts[0] ?? null);
 
   useEffect(() => {
     setLiveOrder(order);
@@ -166,6 +213,7 @@ export default function OrderShow() {
         status: data.status ?? prev.status,
         payment_status: data.payment_status ?? prev.payment_status,
         flow_status: data.flow_status ?? prev.flow_status,
+        payment_proof_url: data.payment_proof_url ?? prev.payment_proof_url,
         paid_at: data.paid_at ?? prev.paid_at,
         refunded_at: data.refunded_at ?? prev.refunded_at,
         digiflazz_status: data.digiflazz_status ?? prev.digiflazz_status,
@@ -254,10 +302,18 @@ export default function OrderShow() {
                 <Clock className="mt-0.5 h-6 w-6 flex-shrink-0 text-amber-400 animate-pulse" />
                 <div>
                   <div className="font-semibold text-white">
-                    {isQrisOrder ? 'Menunggu Pembayaran QRIS' : 'Menunggu Pembayaran Payment Gateway'}
+                    {isQrisOrder
+                      ? 'Menunggu Pembayaran QRIS'
+                      : isManualTransferOrder
+                        ? liveOrder.payment_proof_url
+                          ? 'Bukti Transfer Terkirim — Menunggu Approval Admin'
+                          : 'Menunggu Transfer Manual & Bukti Pembayaran'
+                        : 'Menunggu Pembayaran Payment Gateway'}
                   </div>
                   <p className="mt-1 text-xs text-amber-200/90">
-                    Pesanan sedang menunggu konfirmasi pembayaran otomatis. Diamond akan langsung dikirim ke akun game begitu pembayaran terverifikasi (tanpa perlu persetujuan Admin).
+                    {isManualTransferOrder
+                      ? 'Silakan transfer sesuai nominal unik ke rekening Muhammad Pratomo di bawah ini, lalu unggah bukti transfer agar Admin dapat memverifikasi dan memproses pesanan Anda.'
+                      : 'Pesanan sedang menunggu konfirmasi pembayaran otomatis. Diamond akan langsung dikirim ke akun game begitu pembayaran terverifikasi (tanpa perlu persetujuan Admin).'}
                   </p>
                   {liveOrder.payment_method === 'dana' &&
                     !liveOrder.payment?.metadata?.checkout_url &&
@@ -295,6 +351,229 @@ export default function OrderShow() {
             </div>
           )}
 
+          {/* Panel Instruksi Transfer Manual & Konfirmasi Bukti Transfer */}
+          {isUnpaid && isManualTransferOrder && (
+            <Card className="border-blue-500/40 bg-[#232631]/95 overflow-hidden">
+              <CardContent className="p-6 text-white space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
+                      <Building2 className="h-3.5 w-3.5" />
+                      Transfer Bank / E-Wallet Manual
+                    </div>
+                    <h2 className="mt-2 text-lg font-bold text-white">
+                      Transfer Sesuai Nominal Unik &amp; Konfirmasi Bukti Transfer
+                    </h2>
+                  </div>
+                  {liveOrder.payment_proof_url && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Bukti Transfer Sudah Dikirim
+                    </span>
+                  )}
+                </div>
+
+                {manualAccounts.length > 0 && (
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {manualAccounts.map((acc) => {
+                      const active = proofForm.data.manual_bank === acc.bank;
+                      return (
+                        <button
+                          key={acc.bank}
+                          type="button"
+                          onClick={() => proofForm.setData('manual_bank', acc.bank)}
+                          className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                            active
+                              ? 'border-blue-500 bg-blue-600/15'
+                              : 'border-[#2a2d39] bg-[#1a1c23] hover:border-blue-500/40'
+                          }`}
+                        >
+                          <div className="text-xs font-bold text-white">{acc.label ?? acc.bank}</div>
+                          <div className="mt-1 font-mono text-xs text-blue-300">{acc.account_number}</div>
+                          <div className="text-[11px] text-slate-400">a.n. {acc.account_name}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-4 space-y-3 text-sm">
+                  {activeManualAccount && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2d39] pb-3">
+                      <div>
+                        <div className="text-xs text-slate-400">
+                          Rekening Tujuan ({activeManualAccount.label ?? activeManualAccount.bank})
+                        </div>
+                        <div className="font-mono text-base font-bold text-white mt-0.5">
+                          {activeManualAccount.account_number}
+                        </div>
+                        <div className="text-xs text-blue-300">a.n. {activeManualAccount.account_name}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(activeManualAccount.account_number);
+                            setCopiedAccount(true);
+                            window.setTimeout(() => setCopiedAccount(false), 2000);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs text-slate-200 cursor-pointer"
+                      >
+                        {copiedAccount ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedAccount ? 'No. Rek Tersalin' : 'Salin No. Rek'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>Harga Pesanan</span>
+                    <span className="text-slate-200">{formatRupiah(liveOrder.final_amount)}</span>
+                  </div>
+                  {uniqueCode > 0 && (
+                    <div className="flex items-center justify-between text-xs text-slate-400">
+                      <span>Kode Unik Verifikasi</span>
+                      <span className="font-mono text-blue-300">+{formatRupiah(uniqueCode)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between border-t border-[#2a2d39] pt-2.5">
+                    <span className="font-semibold text-white">Total Transfer Tepat</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg font-extrabold text-blue-400">{formatRupiah(manualPayableAmount)}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(String(Math.round(manualPayableAmount)));
+                            setCopiedAmount(true);
+                            window.setTimeout(() => setCopiedAmount(false), 2000);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-1 text-[11px] text-slate-200 cursor-pointer"
+                      >
+                        {copiedAmount ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedAmount ? 'Tersalin' : 'Salin'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+                    Jika memakai M-Banking harap sertakan keterangan:{' '}
+                    <strong>Pembelian Skin/diamond ({liveOrder.product?.name ?? 'Top Up'})</strong>
+                  </div>
+                </div>
+
+                {liveOrder.payment_proof_url && (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <strong>Bukti Transfer Tercatat:</strong>{' '}
+                      {liveOrder.payment?.metadata?.sender_name && (
+                        <span>Pengirim a.n. {liveOrder.payment.metadata.sender_name} • </span>
+                      )}
+                      <span>Menunggu verifikasi Admin. Anda tetap dapat memperbarui bukti di bawah bila diperlukan.</span>
+                    </div>
+                    {(liveOrder.payment_proof_url.startsWith('/') ||
+                      liveOrder.payment_proof_url.startsWith('http://') ||
+                      liveOrder.payment_proof_url.startsWith('https://')) && (
+                      <a
+                        href={liveOrder.payment_proof_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-white underline"
+                      >
+                        Lihat Bukti <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    proofForm.post(`/orders/${liveOrder.order_number}/payment-proof`, {
+                      forceFormData: true,
+                      preserveScroll: true,
+                    });
+                  }}
+                  className="space-y-4 rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-4"
+                >
+                  <div className="text-sm font-semibold text-white">Form Konfirmasi Bukti Transfer</div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="proof_sender_name" className="text-xs text-slate-300">
+                        Nama Pemilik Rekening Pengirim *
+                      </Label>
+                      <Input
+                        id="proof_sender_name"
+                        required
+                        placeholder="Contoh: Budi Santoso"
+                        value={proofForm.data.sender_name}
+                        onChange={(e) => proofForm.setData('sender_name', e.target.value)}
+                        className="bg-[#232631] border-[#3a3d49] text-white"
+                      />
+                      {proofForm.errors.sender_name && (
+                        <div className="text-xs text-red-400">{proofForm.errors.sender_name}</div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="proof_file" className="text-xs text-slate-300">
+                        Upload Screenshot Bukti Transfer (JPG/PNG maks 4MB)
+                      </Label>
+                      <input
+                        id="proof_file"
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => proofForm.setData('proof_file', e.target.files?.[0] ?? null)}
+                        className="block w-full rounded-md border border-[#3a3d49] bg-[#232631] px-3 py-1.5 text-xs text-slate-200 file:mr-3 file:rounded file:border-0 file:bg-blue-600 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-white cursor-pointer"
+                      />
+                      {proofForm.errors.proof_file && (
+                        <div className="text-xs text-red-400">{proofForm.errors.proof_file}</div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="proof_url_input" className="text-xs text-slate-300">
+                      Atau Link Bukti Transfer / Nomor Referensi M-Banking
+                    </Label>
+                    <Input
+                      id="proof_url_input"
+                      placeholder="https://... atau No. Referensi Transfer Bank"
+                      value={proofForm.data.payment_proof_url}
+                      onChange={(e) => proofForm.setData('payment_proof_url', e.target.value)}
+                      className="bg-[#232631] border-[#3a3d49] text-white"
+                    />
+                    {proofForm.errors.payment_proof_url && (
+                      <div className="text-xs text-red-400">{proofForm.errors.payment_proof_url}</div>
+                    )}
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={proofForm.processing}
+                    className="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer"
+                  >
+                    {proofForm.processing ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Mengirim Bukti Transfer...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="mr-2 h-4 w-4" />
+                        {liveOrder.payment_proof_url ? 'Perbarui Bukti Transfer' : 'Kirim Bukti Transfer ke Admin'}
+                      </>
+                    )}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Panel Pembayaran QRIS Dinamis ShopeePay Partner */}
           {isUnpaid && isQrisOrder && (
             <Card className="border-orange-500/40 bg-[#232631]/95 overflow-hidden">
@@ -310,11 +589,15 @@ export default function OrderShow() {
                             ShopeePay Partner
                           </span>
                         </div>
-                        {liveOrder.payment?.metadata?.qris_merchant_name && (
-                          <div className="text-sm font-bold text-slate-900 truncate">
-                            {liveOrder.payment.metadata.qris_merchant_name}
-                          </div>
-                        )}
+                        <div className="text-sm font-bold text-slate-900 truncate">
+                          {(() => {
+                            const rawName = (liveOrder.payment?.metadata?.qris_merchant_name ?? '').trim();
+                            if (!rawName || rawName.toLowerCase() === 'warkop tomsky') {
+                              return 'TomSkyShop';
+                            }
+                            return rawName;
+                          })()}
+                        </div>
                         <img
                           src={qrDataUrl}
                           alt={`QRIS ${liveOrder.order_number}`}
@@ -453,7 +736,9 @@ export default function OrderShow() {
                   {liveOrder.status === 'cancelled' ? 'Pesanan Dibatalkan / Kedaluwarsa' : 'Transaksi Gagal'}
                 </div>
                 <p className="text-xs text-red-200/90">
-                  {liveOrder.digiflazz_message ?? 'Pembayaran tidak berhasil atau pesanan gagal diproses oleh supplier.'}
+                  {liveOrder.payment?.metadata?.rejection_reason
+                    ? `Bukti transfer ditolak Admin: ${liveOrder.payment.metadata.rejection_reason}`
+                    : (liveOrder.digiflazz_message ?? 'Pembayaran tidak berhasil atau pesanan gagal diproses oleh supplier.')}
                 </p>
                 {liveOrder.flow_status === 'REFUNDED' && (
                   <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-200">

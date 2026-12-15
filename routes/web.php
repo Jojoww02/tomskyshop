@@ -278,6 +278,102 @@ Route::post('/games/{slug}/check-account', function (Request $request, string $s
     return response()->json($result, $httpStatus);
 })->middleware('throttle:30,1')->name('games.check-account');
 
+Route::post('/games/validate-promo', function (Request $request, MembershipService $membership) {
+    $validated = $request->validate([
+        'code' => ['required', 'string', 'max:50'],
+        'product_id' => ['required', 'integer'],
+        'quantity' => ['nullable', 'integer', 'min:1', 'max:10'],
+    ]);
+
+    $product = \App\Models\Product::query()
+        ->whereKey($validated['product_id'])
+        ->where('is_active', true)
+        ->first();
+
+    if (!$product) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Produk tidak ditemukan atau sedang tidak aktif.',
+        ], 422);
+    }
+
+    $quantity = (int) ($validated['quantity'] ?? 1);
+    $buyer = $request->user() ? \App\Models\Buyer::resolveForUser($request->user()) : null;
+    $tierPricing = $membership->calculateProductPricing($product, $buyer?->membership_tier);
+    $unitPrice = (int) $tierPricing['member_price'];
+    $subtotal = $unitPrice * $quantity;
+
+    $code = strtoupper(trim((string) $validated['code']));
+    $promo = \App\Models\Promo::query()->where('code', $code)->first();
+
+    if (!$promo) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Kode kupon tidak ditemukan. Periksa kembali penulisan kode kupon Anda.',
+        ], 422);
+    }
+
+    if (!$promo->is_active) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Kode kupon ini sedang tidak aktif.',
+        ], 422);
+    }
+
+    $now = now();
+    if ($promo->start_date && $now->lt($promo->start_date)) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Kode kupon ini belum memasuki masa berlaku.',
+        ], 422);
+    }
+
+    if ($promo->end_date && $now->gt($promo->end_date)) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Kode kupon ini sudah kedaluwarsa.',
+        ], 422);
+    }
+
+    if ($promo->usage_limit !== null && $promo->used_count >= $promo->usage_limit) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Kuota pemakaian kode kupon ini sudah habis.',
+        ], 422);
+    }
+
+    $minOrder = (int) round((float) $promo->min_order_amount);
+    if ($subtotal < $minOrder) {
+        return response()->json([
+            'ok' => false,
+            'valid' => false,
+            'message' => 'Minimal pembelian untuk kupon ini adalah Rp ' . number_format($minOrder, 0, ',', '.') . '.',
+        ], 422);
+    }
+
+    $discountAmount = (int) round((float) $promo->calculateDiscount($subtotal));
+    $finalAmount = max(0, $subtotal - $discountAmount);
+
+    return response()->json([
+        'ok' => true,
+        'valid' => true,
+        'code' => $promo->code,
+        'name' => $promo->name,
+        'type' => $promo->type,
+        'unit_price' => $unitPrice,
+        'subtotal' => $subtotal,
+        'discount_amount' => $discountAmount,
+        'final_amount' => $finalAmount,
+        'message' => "Kupon {$promo->code} valid! Potongan Rp " . number_format($discountAmount, 0, ',', '.'),
+    ]);
+})->middleware('throttle:30,1')->name('games.validate-promo');
+
 Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('dashboard', function () {
         return redirect()->route('admin.dashboard');
@@ -292,6 +388,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('orders/{orderNumber}', [OrderController::class, 'show'])->name('orders.show');
     Route::get('orders/{orderNumber}/status', [OrderController::class, 'status'])->name('orders.status');
+    Route::post('orders/{orderNumber}/payment-proof', [OrderController::class, 'uploadPaymentProof'])->name('orders.payment-proof');
+    Route::get('orders/{orderNumber}/payment-proof-file', [OrderController::class, 'paymentProofFile'])->name('orders.payment-proof-file');
     Route::post('orders/{orderNumber}/pay-dana', [OrderController::class, 'payDana'])->name('orders.pay-dana');
     Route::post('orders/{orderNumber}/simulate-payment', [OrderController::class, 'simulatePayment'])->name('orders.simulate-payment');
 
@@ -367,6 +465,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/{order:order_number}', [AdminOrderController::class, 'show'])->name('orders.show');
     Route::put('/orders/{order:order_number}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+    Route::post('/orders/{order:order_number}/approve-payment', [AdminOrderController::class, 'approveManualPayment'])->name('orders.approve-payment');
+    Route::post('/orders/{order:order_number}/reject-payment', [AdminOrderController::class, 'rejectManualPayment'])->name('orders.reject-payment');
 
     Route::get('/promos', [AdminPromoController::class, 'index'])->name('promos.index');
     Route::get('/promos/create', [AdminPromoController::class, 'create'])->name('promos.create');

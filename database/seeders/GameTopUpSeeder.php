@@ -139,8 +139,9 @@ class GameTopUpSeeder extends Seeder
 
         $paymentMethods = [
             ['name' => 'Saldo Wallet TomSkyShop', 'code' => 'wallet', 'type' => 'wallet', 'account_number' => null, 'account_name' => 'Saldo Akun Buyer (Instan)', 'min_amount' => 1000, 'max_amount' => 50000000, 'is_active' => true, 'sort_order' => 0],
-            ['name' => 'QRIS (ShopeePay / Semua E-Wallet & M-Banking)', 'code' => 'qris', 'type' => 'qris', 'account_number' => null, 'account_name' => 'ShopeePay Merchant QRIS', 'min_amount' => 1000, 'is_active' => true, 'sort_order' => 1],
-            ['name' => 'Bank BCA', 'code' => 'bca', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 1],
+            ['name' => 'QRIS (ShopeePay / Semua E-Wallet & M-Banking)', 'code' => 'qris', 'type' => 'qris', 'account_number' => null, 'account_name' => 'TomSkyShop', 'min_amount' => 1000, 'is_active' => true, 'sort_order' => 1],
+            ['name' => 'Transfer Bank / E-Wallet Manual (Verifikasi Admin)', 'code' => 'manual_transfer', 'type' => 'bank', 'account_number' => null, 'account_name' => 'Muhammad Pratomo', 'min_amount' => 1000, 'max_amount' => 50000000, 'is_active' => true, 'sort_order' => 2],
+            ['name' => 'Bank BCA', 'code' => 'bca', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 3],
             ['name' => 'Bank BNI', 'code' => 'bni', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 2],
             ['name' => 'Bank BRI', 'code' => 'bri', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 3],
             ['name' => 'Bank Mandiri', 'code' => 'mandiri', 'type' => 'bank', 'account_number' => null, 'account_name' => null, 'min_amount' => 10000, 'is_active' => false, 'sort_order' => 4],

@@ -36,6 +36,7 @@ class ShopeePayQrisService
             'merchant_id' => (int) config('services.shopeepay.merchant_id', 0),
             'store_id' => (int) config('services.shopeepay.store_id', 0),
             'qris_static' => trim((string) config('services.shopeepay.qris_static', '')),
+            'display_name' => trim((string) config('services.shopeepay.display_name', 'TomSkyShop')) ?: 'TomSkyShop',
             'detector_url' => rtrim(trim((string) config('services.shopeepay.detector_url', '')), '/'),
             'detector_api_key' => trim((string) config('services.shopeepay.detector_api_key', '')),
             'expires_minutes' => max(5, (int) config('services.shopeepay.expires_minutes', 15)),
@@ -118,7 +119,12 @@ class ShopeePayQrisService
             json_encode($existing, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}',
         );
 
+        if (!empty($existing['token']) && !app()->runningUnitTests()) {
+            $this->syncDetectorEnvToken((string) $existing['token']);
+        }
+
         Cache::forget('shopeepay:tx_snapshot');
+        Cache::forget('shopeepay:session_health');
 
         return $this->getSettings();
     }
@@ -416,13 +422,16 @@ class ShopeePayQrisService
         $expiresAt = ($existingMeta['expires_at'] ?? null)
             ?: now()->addMinutes($settings['expires_minutes'])->toIso8601String();
 
+        $displayMerchantName = trim((string) ($settings['display_name'] ?? 'TomSkyShop')) ?: ($merchantName ?: 'TomSkyShop');
+
         return [
             'gateway_driver' => 'shopeepay_qris',
             'base_amount' => $allocation['base_amount'],
             'unique_code' => $allocation['unique_code'],
             'qris_amount' => $allocation['payable_amount'],
             'qris_payload' => $qrisPayload,
-            'qris_merchant_name' => $merchantName,
+            'qris_merchant_name' => $displayMerchantName,
+            'qris_raw_merchant_name' => $merchantName,
             'qris_merchant_city' => $merchantCity,
             'qris_ready' => $qrisReady,
             'qris_warning' => $qrisWarning,
@@ -582,8 +591,11 @@ class ShopeePayQrisService
         $since = max($now - (7 * 86400), (int) ($meta['qris_since'] ?? $defaultSince));
 
         $settings = $this->getSettings();
+        $envToken = trim((string) config('services.shopeepay.token', ''));
+        $activeToken = $settings['token'] !== '' ? $settings['token'] : $envToken;
 
         // Mode 1: Jika user mengarahkan ke daemon Node.js eksternal (shopee-partner/detector/server.js di port 3002)
+        $detectorRes = null;
         if ($settings['detector_url'] !== '' && $settings['detector_api_key'] !== '') {
             $detectorRes = $this->checkViaExternalDetector(
                 $settings['detector_url'],
@@ -597,22 +609,38 @@ class ShopeePayQrisService
                 return $detectorRes;
             }
 
-            // Jika daemon Node.js sedang tidak menyala, otomatis fallback ke mode Direct Laravel agar pembayaran tetap terdeteksi
-            if (($detectorRes['error'] ?? '') !== 'DETECTOR_UNREACHABLE') {
-                if ($isExpired && ($detectorRes['ok'] ?? false)) {
+            // Jika detector sehat & merespons sukses (belum ada pembayaran masuk), langsung selesai tanpa double-hit
+            if ($detectorRes['ok'] ?? false) {
+                if ($isExpired) {
                     return ['ok' => true, 'paid' => false, 'expired' => true];
                 }
 
                 return $detectorRes;
             }
+
+            // Jika detector mati (DETECTOR_UNREACHABLE) ATAU token di /opt/shopeepay-detector/.env belum sempat di-sync (AUTH_EXPIRED),
+            // otomatis fallback ke Mode 2 Direct Laravel bila SHOPEEPAY_TOKEN tersedia di Laravel.
+            if ($activeToken === '') {
+                return $detectorRes;
+            }
         }
 
-        // Mode 2 (Default): Native Direct Mode dari Laravel ke ShopeePay Partner API dengan proteksi lock database ACID
-        if ($settings['token'] === '') {
-            return ['ok' => false, 'paid' => false, 'error' => 'TOKEN_EMPTY'];
+        // Mode 2 (Default & Fallback): Native Direct Mode dari Laravel ke ShopeePay Partner API dengan proteksi lock database ACID
+        if ($activeToken === '') {
+            return $detectorRes ?? ['ok' => false, 'paid' => false, 'error' => 'TOKEN_EMPTY'];
         }
 
-        $snapshot = $this->getRecentPartnerTransactionsCached($settings['token'], $since, $now);
+        $snapshot = $this->getRecentPartnerTransactionsCached($activeToken, $since, $now);
+
+        // Self-healing: bila token override lama di shopeepay_qris.json sudah AUTH_EXPIRED sedangkan .env punya token baru, coba token .env
+        if (!$snapshot['ok'] && ($snapshot['error'] ?? '') === 'AUTH_EXPIRED' && $envToken !== '' && $envToken !== $activeToken) {
+            $envSnapshot = $this->getRecentPartnerTransactionsCached($envToken, $since, $now);
+            if ($envSnapshot['ok']) {
+                $snapshot = $envSnapshot;
+                $this->healStoredTokenOverride($envToken);
+            }
+        }
+
         if (!$snapshot['ok']) {
             // PENTING sesuai README Shopee-Partner: bila AUTH_EXPIRED / UPSTREAM_ERROR, JANGAN batalkan/expire order!
             return [
@@ -890,8 +918,21 @@ class ShopeePayQrisService
 
             $data = $response->json();
 
+            if ($response->successful() && is_array($data) && ($data['code'] ?? -1) === 0) {
+                $list = is_array($data['data']['list'] ?? null) ? $data['data']['list'] : [];
+
+                return [
+                    'ok' => true,
+                    'list' => $list,
+                ];
+            }
+
             if ($this->isPartnerAuthError($response->status(), $data)) {
-                Log::warning('ShopeePay Partner token tidak valid atau kedaluwarsa (AUTH_EXPIRED)');
+                Log::warning('ShopeePay Partner token tidak valid atau kedaluwarsa (AUTH_EXPIRED)', [
+                    'status' => $response->status(),
+                    'code' => is_array($data) ? ($data['code'] ?? null) : null,
+                    'msg' => is_array($data) ? ($data['msg'] ?? null) : null,
+                ]);
                 return [
                     'ok' => false,
                     'error' => 'AUTH_EXPIRED',
@@ -907,20 +948,10 @@ class ShopeePayQrisService
                 ];
             }
 
-            if (!is_array($data) || ($data['code'] ?? -1) !== 0) {
-                $errCode = $this->isPartnerAuthError($response->status(), $data) ? 'AUTH_EXPIRED' : 'UPSTREAM_ERROR';
-                return [
-                    'ok' => false,
-                    'error' => $errCode,
-                    'message' => 'ShopeePay Partner API error: ' . ($data['msg'] ?? ($data['code'] ?? 'unknown')),
-                ];
-            }
-
-            $list = is_array($data['data']['list'] ?? null) ? $data['data']['list'] : [];
-
             return [
-                'ok' => true,
-                'list' => $list,
+                'ok' => false,
+                'error' => 'UPSTREAM_ERROR',
+                'message' => 'ShopeePay Partner API error: ' . (is_array($data) ? ($data['msg'] ?? ($data['code'] ?? 'unknown')) : 'unknown'),
             ];
         } catch (\Throwable $e) {
             Log::warning('Gagal menghubungi ShopeePay Partner API', ['message' => $e->getMessage()]);
@@ -934,11 +965,28 @@ class ShopeePayQrisService
 
     protected function isPartnerAuthError(int $httpStatus, mixed $data): bool
     {
+        if ($httpStatus >= 200 && $httpStatus < 300 && is_array($data) && ($data['code'] ?? -1) === 0) {
+            return false;
+        }
+
         if (in_array($httpStatus, [401, 403], true)) {
             return true;
         }
 
-        $text = strtolower(json_encode($data ?: []) ?: '');
+        if (!is_array($data)) {
+            return false;
+        }
+
+        $errCode = (int) ($data['code'] ?? 0);
+        if (in_array($errCode, [401, 403, 10001, 10002, 10003, 19], true)) {
+            return true;
+        }
+
+        $text = strtolower(trim(((string) ($data['msg'] ?? '')) . ' ' . ((string) ($data['error'] ?? '')) . ' ' . ((string) ($data['message'] ?? ''))));
+        if ($text === '') {
+            return false;
+        }
+
         foreach (['token', 'session', 'login', 'auth', 'unauthorized', 'expired'] as $kw) {
             if (str_contains($text, $kw)) {
                 return true;
@@ -946,5 +994,51 @@ class ShopeePayQrisService
         }
 
         return false;
+    }
+
+    protected function healStoredTokenOverride(string $freshEnvToken): void
+    {
+        try {
+            if (!Storage::disk('local')->exists(self::SETTINGS_FILE)) {
+                return;
+            }
+            $decoded = json_decode((string) Storage::disk('local')->get(self::SETTINGS_FILE), true);
+            if (!is_array($decoded) || empty($decoded['token'])) {
+                return;
+            }
+            $decoded['token'] = $freshEnvToken;
+            $decoded['updated_at'] = now()->toIso8601String();
+            Storage::disk('local')->put(
+                self::SETTINGS_FILE,
+                json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}',
+            );
+        } catch (\Throwable) {
+            // abaikan kegagalan tulis non-kritis
+        }
+    }
+
+    protected function syncDetectorEnvToken(string $token): void
+    {
+        $candidates = [
+            base_path('shopee-partner/detector/.env'),
+            '/opt/shopeepay-detector/.env',
+        ];
+
+        foreach ($candidates as $envPath) {
+            try {
+                if (!is_file($envPath) || !is_writable($envPath)) {
+                    continue;
+                }
+                $contents = (string) file_get_contents($envPath);
+                if (preg_match('/^SHOPEEPAY_TOKEN=.*$/m', $contents)) {
+                    $updated = (string) preg_replace('/^SHOPEEPAY_TOKEN=.*$/m', 'SHOPEEPAY_TOKEN=' . $token, $contents);
+                } else {
+                    $updated = rtrim($contents) . "\nSHOPEEPAY_TOKEN=" . $token . "\n";
+                }
+                file_put_contents($envPath, $updated);
+            } catch (\Throwable) {
+                // abaikan bila permission terbatas
+            }
+        }
     }
 }
