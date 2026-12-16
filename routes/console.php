@@ -13,6 +13,38 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+Artisan::command('digiflazz:sync-catalog {--margin=10 : Persentase margin harga jual} {--overwrite-prices : Timpa harga jual produk yang sudah ada}', function (DigiflazzService $digiflazz) {
+    $margin = (float) $this->option('margin');
+    $overwrite = (bool) $this->option('overwrite-prices');
+
+    $this->info("Menghubungi API Digiflazz untuk sinkronisasi seluruh katalog Game & Voucher (margin {$margin}%)...");
+
+    $result = $digiflazz->syncCatalogProducts($margin, $overwrite);
+
+    if (!$result['ok']) {
+        $rcInfo = !empty($result['rc']) ? " [RC: {$result['rc']}]" : '';
+        $this->error("Gagal{$rcInfo}: {$result['message']}");
+        return self::FAILURE;
+    }
+
+    $this->info($result['message']);
+    $this->line("Total item Digiflazz       : {$result['total_remote']}");
+    $this->line("Item Game & Voucher cocok  : " . ($result['matched_catalog_items'] ?? 0));
+    $this->line("Layanan aktif              : " . ($result['services_active'] ?? 0));
+    $this->line("Layanan kosong dinonaktif  : " . ($result['services_deactivated'] ?? 0));
+    $this->line("Produk baru dibuat         : {$result['created']}");
+    $this->line("Produk diperbarui          : {$result['updated']}");
+    $this->line("Produk lama dinonaktifkan  : " . ($result['deactivated'] ?? 0));
+
+    foreach (($result['services'] ?? []) as $svc) {
+        $statusLabel = ($svc['active'] ?? false) ? 'AKTIF' : 'NONAKTIF';
+        $chk = !empty($svc['check_sku_code']) ? " | Cek ID: {$svc['check_sku_code']}" : '';
+        $this->line("  - [{$statusLabel}] {$svc['name']} ({$svc['category']}) -> +{$svc['created']} baru / {$svc['updated']} update{$chk}");
+    }
+
+    return self::SUCCESS;
+})->purpose('Sinkronisasi seluruh katalog Game Top Up & Voucher/Streaming dari Digiflazz');
+
 Artisan::command('digiflazz:sync-ml {--margin=10 : Persentase margin harga jual} {--overwrite-prices : Timpa harga jual produk yang sudah ada}', function (DigiflazzService $digiflazz) {
     $margin = (float) $this->option('margin');
     $overwrite = (bool) $this->option('overwrite-prices');
@@ -39,7 +71,7 @@ Artisan::command('digiflazz:sync-ml {--margin=10 : Persentase margin harga jual}
     return self::SUCCESS;
 })->purpose('Sinkronisasi daftar produk & harga Mobile Legends dari Digiflazz');
 
-Schedule::command('digiflazz:sync-ml')
+Schedule::command('digiflazz:sync-catalog')
     ->everyFiveMinutes()
     ->withoutOverlapping();
 

@@ -54,10 +54,13 @@ interface ProductRow {
 interface SyncResult {
   ok: boolean;
   message: string;
+  services_active?: number | null;
+  services_deactivated?: number | null;
   created: number;
   updated: number;
   deactivated: number;
   check_sku_code?: string | null;
+  check_skus?: Record<string, string> | null;
 }
 
 type AdminProductsIndexProps = PageProps<{
@@ -75,6 +78,7 @@ export default function AdminProductsIndex() {
   const { products, games, filters, syncResult } = usePage<AdminProductsIndexProps>().props;
   const [marginPercent, setMarginPercent] = useState('10');
   const [overwritePrices, setOverwritePrices] = useState(false);
+  const [syncScope, setSyncScope] = useState<'all' | 'mobile-legends'>('all');
   const [syncing, setSyncing] = useState(false);
 
   const applyFilters = (next: Partial<typeof filters>) => {
@@ -128,12 +132,22 @@ export default function AdminProductsIndex() {
           <CardContent className="p-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <div className="text-base font-semibold text-white">Sinkronisasi Katalog Digiflazz (Mobile Legends)</div>
+                <div className="text-base font-semibold text-white">
+                  Sinkronisasi Katalog Digiflazz (Semua Game &amp; Voucher)
+                </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Tarik daftar produk &amp; harga modal terbaru dari tabel Produk Prabayar Digiflazz Buyer Anda.
+                  Tarik seluruh layanan Game Top Up, Voucher, &amp; TV/Streaming beserta harga modal dan SKU Cek ID terbaru dari akun Digiflazz Buyer Anda.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
+                <select
+                  value={syncScope}
+                  onChange={(e) => setSyncScope(e.target.value as 'all' | 'mobile-legends')}
+                  className="h-9 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white cursor-pointer"
+                >
+                  <option value="all">Semua Layanan Game &amp; Voucher</option>
+                  <option value="mobile-legends">Hanya Mobile Legends</option>
+                </select>
                 <div className="flex items-center gap-2">
                   <label className="text-xs text-slate-300">Margin (%)</label>
                   <input
@@ -162,6 +176,7 @@ export default function AdminProductsIndex() {
                     router.post(
                       '/admin/products/sync-digiflazz',
                       {
+                        scope: syncScope,
                         margin_percent: Number(marginPercent || 0),
                         overwrite_prices: overwritePrices,
                       },
@@ -174,7 +189,7 @@ export default function AdminProductsIndex() {
                   className="bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                 >
                   <RefreshCw className={`h-4 w-4 mr-1.5 ${syncing ? 'animate-spin' : ''}`} />
-                  {syncing ? 'Menyinkronkan...' : 'Sync Digiflazz'}
+                  {syncing ? 'Menyinkronkan...' : 'Sync Katalog Digiflazz'}
                 </Button>
               </div>
             </div>
@@ -190,14 +205,29 @@ export default function AdminProductsIndex() {
                 <div className="font-semibold">{syncResult.message}</div>
                 {syncResult.ok && (
                   <div className="mt-1 text-slate-300">
-                    Baru: <strong>{syncResult.created}</strong> • Diperbarui: <strong>{syncResult.updated}</strong> • Non-Digiflazz dimatikan:{' '}
+                    {typeof syncResult.services_active === 'number' && (
+                      <>
+                        Layanan Aktif: <strong>{syncResult.services_active}</strong> •{' '}
+                      </>
+                    )}
+                    Baru: <strong>{syncResult.created}</strong> • Diperbarui: <strong>{syncResult.updated}</strong> • Dinonaktifkan:{' '}
                     <strong>{syncResult.deactivated}</strong>
-                    {syncResult.check_sku_code && (
+                    {syncResult.check_skus && Object.keys(syncResult.check_skus).length > 0 ? (
+                      <>
+                        {' '}
+                        • SKU Cek ID:{' '}
+                        <code className="text-emerald-300">
+                          {Object.entries(syncResult.check_skus)
+                            .map(([slug, sku]) => `${slug}:${sku}`)
+                            .join(', ')}
+                        </code>
+                      </>
+                    ) : syncResult.check_sku_code ? (
                       <>
                         {' '}
                         • SKU Cek ID: <code className="text-emerald-300">{syncResult.check_sku_code}</code>
                       </>
-                    )}
+                    ) : null}
                   </div>
                 )}
               </div>

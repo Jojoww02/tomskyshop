@@ -18,10 +18,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function (Request $request, MembershipService $membership) {
+Route::get('/', function (Request $request, DigiflazzService $digiflazz, MembershipService $membership) {
     if ($request->user() && $request->user()->role === 'admin') {
         return redirect()->route('admin.dashboard');
     }
+
+    $digiflazz->autoSyncCatalog();
 
     $buyer = $request->user() ? \App\Models\Buyer::resolveForUser($request->user()) : null;
     $activeTier = $buyer?->membership_tier ?? \App\Models\Buyer::TIER_REGULAR;
@@ -32,12 +34,15 @@ Route::get('/', function (Request $request, MembershipService $membership) {
         ->orderBy('sort_order')
         ->get()
         ->map(function ($game) {
+            $categorySlug = $game->category?->slug;
+
             return [
                 'id' => $game->id,
                 'name' => $game->name,
                 'slug' => $game->slug,
                 'description' => $game->description,
                 'image_url' => $game->image_url,
+                'catalog_group' => DigiflazzService::isVoucherCategorySlug($categorySlug) ? 'voucher' : 'game',
                 'category' => $game->category ? [
                     'name' => $game->category->name,
                     'slug' => $game->category->slug,
@@ -47,6 +52,7 @@ Route::get('/', function (Request $request, MembershipService $membership) {
         });
 
     $categories = \App\Models\Category::active()
+        ->whereHas('games', fn ($q) => $q->active())
         ->orderBy('name')
         ->get()
         ->map(function ($category) {
@@ -55,6 +61,7 @@ Route::get('/', function (Request $request, MembershipService $membership) {
                 'name' => $category->name,
                 'slug' => $category->slug,
                 'icon' => $category->icon,
+                'catalog_group' => DigiflazzService::isVoucherCategorySlug($category->slug) ? 'voucher' : 'game',
             ];
         });
 
@@ -139,6 +146,7 @@ Route::get('/games', function (Request $request) {
     $query = array_filter([
         'search' => $request->query('search'),
         'category' => $request->query('category'),
+        'tab' => $request->query('tab'),
     ], fn ($value) => $value !== null && $value !== '');
 
     return redirect()->route('home', $query);
@@ -166,9 +174,17 @@ Route::get('/security/anti-bot-challenge', function (Request $request, Turnstile
 })->middleware('throttle:30,1')->name('security.anti-bot-challenge');
 
 Route::get('/games/{slug}', function (Request $request, string $slug, DigiflazzService $digiflazz, MembershipService $membership) {
-    if ($slug === 'mobile-legends') {
-        $digiflazz->autoSyncMobileLegends();
+    $slugAliases = [
+        'call-of-duty' => 'cod-mobile',
+        'league-of-legends' => 'lol-wild-rift',
+    ];
+    if (isset($slugAliases[$slug]) && !\App\Models\Game::where('slug', $slug)->exists()) {
+        if (\App\Models\Game::where('slug', $slugAliases[$slug])->exists()) {
+            return redirect()->route('games.show', array_merge($request->query(), ['slug' => $slugAliases[$slug]]));
+        }
     }
+
+    $digiflazz->autoSyncCatalog();
 
     $buyer = $request->user() ? \App\Models\Buyer::resolveForUser($request->user()) : null;
     $activeTier = $buyer?->membership_tier ?? \App\Models\Buyer::TIER_REGULAR;
@@ -180,11 +196,21 @@ Route::get('/games/{slug}', function (Request $request, string $slug, DigiflazzS
         ->where('slug', $slug)
         ->firstOrFail();
 
+    $isVoucherService = DigiflazzService::isVoucherCategorySlug($game->category?->slug);
+
     $products = $game->products
-        ->sortBy(function ($product) {
+        ->sortBy(function ($product) use ($isVoucherService) {
             $isPass = $product->isPassPackage();
             $amount = (int) preg_replace('/\D+/', '', (string) ($product->game_currency_amount ?? '0'));
             $effectivePrice = (float) $product->getEffectivePrice();
+
+            if ($isVoucherService) {
+                return [
+                    $effectivePrice,
+                    $amount,
+                    $product->id,
+                ];
+            }
 
             return [
                 $isPass ? 1 : 0,
@@ -236,6 +262,36 @@ Route::get('/games/{slug}', function (Request $request, string $slug, DigiflazzS
 
     $hasCheckSku = $digiflazz->resolveCheckSkuCode($game) !== '';
 
+    $paymentMethods = \App\Models\PaymentMethod::query()
+        ->active()
+        ->orderBy('sort_order')
+        ->get()
+        ->map(fn (\App\Models\PaymentMethod $method) => [
+            'id' => $method->id,
+            'name' => $method->name,
+            'code' => $method->code,
+            'type' => $method->type,
+            'account_number' => $method->account_number,
+            'account_name' => $method->account_name,
+            'min_amount' => (float) $method->min_amount,
+            'max_amount' => $method->max_amount ? (float) $method->max_amount : null,
+        ])
+        ->values();
+
+    $initialProductId = $request->filled('product_id') ? (int) $request->query('product_id') : null;
+    $initialTargetUserId = trim((string) $request->query('target_user_id', ''));
+    $initialQuantity = max(1, min(10, (int) ($request->query('quantity', 1) ?: 1)));
+    $initialDiscountCode = strtoupper(trim((string) $request->query('discount_code', '')));
+    $initialVerifiedNickname = null;
+
+    if ($initialTargetUserId !== '') {
+        $customerNo = $digiflazz->formatCustomerNo($game, $initialTargetUserId);
+        $cachedAccount = $digiflazz->getCachedVerifiedAccount($game->slug, $customerNo);
+        if ($cachedAccount && !empty($cachedAccount['nickname'])) {
+            $initialVerifiedNickname = (string) $cachedAccount['nickname'];
+        }
+    }
+
     return Inertia::render('games/show', [
         'game' => [
             'id' => $game->id,
@@ -246,11 +302,30 @@ Route::get('/games/{slug}', function (Request $request, string $slug, DigiflazzS
             'banner_url' => $game->banner_url,
             'has_check_sku' => $hasCheckSku,
             'requires_account_check' => $game->slug === 'mobile-legends' || $hasCheckSku,
+            'catalog_group' => DigiflazzService::isVoucherCategorySlug($game->category?->slug) ? 'voucher' : 'game',
+            'target_input_mode' => DigiflazzService::resolveTargetInputMode($game->slug, $game->category?->slug),
             'category' => $game->category ? [
                 'name' => $game->category->name,
+                'slug' => $game->category->slug,
             ] : null,
         ],
         'products' => $products,
+        'paymentMethods' => $paymentMethods,
+        'manualAccounts' => array_values((array) config('services.wallet.manual_accounts', [])),
+        'buyerWallet' => $buyer ? [
+            'id' => $buyer->id,
+            'balance' => (int) $buyer->balance,
+            'phone' => $buyer->phone ?: $request->user()?->phone,
+            'status' => $buyer->status,
+            'membership_tier' => $buyer->membership_tier ?: \App\Models\Buyer::TIER_REGULAR,
+        ] : null,
+        'initialOrder' => [
+            'product_id' => $initialProductId,
+            'target_user_id' => $initialTargetUserId !== '' ? $initialTargetUserId : null,
+            'verified_nickname' => $initialVerifiedNickname,
+            'quantity' => $initialQuantity,
+            'discount_code' => $initialDiscountCode !== '' ? $initialDiscountCode : null,
+        ],
     ]);
 })->name('games.show');
 
