@@ -3,42 +3,28 @@ import { Link } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
 import { Card } from '@/components/ui/card';
 import { useState, useEffect } from 'react';
-import { ChevronRight, Gamepad2, Lock, Mail, Phone, Search, Wallet, X, Zap } from 'lucide-react';
-import { buildCatalogGames, matchesGameQuery, type SearchableGameItem } from '@/lib/game-catalog';
+import { ChevronRight, Gamepad2, Lock, Mail, Phone, Search, Ticket, Tv, Wallet, X, Zap } from 'lucide-react';
+import {
+  buildCatalogGames,
+  isVoucherCategorySlug,
+  matchesGameQuery,
+  resolveGamePoster,
+  type CatalogGameEntry,
+  type SearchableGameItem,
+} from '@/lib/game-catalog';
 import Slider from 'react-slick';
 import 'slick-carousel/slick/slick.css';
 import 'slick-carousel/slick/slick-theme.css';
 
-// Import  poster
-import MobileLegendPoster from '../../assets/mobile_legend_poster.webp';
-import FreeFirePoster from '../../assets/free_fire_poster.webp';
-import GenshinImpactPoster from '../../assets/genshin_impact_poster.webp';
-import ValorantPoster from '../../assets/valorant_poster.webp';
-import PubgMobilePoster from '../../assets/pubg_mobile_poster.webp';
-import LolPoster from '../../assets/lol_poster.webp';
-import HonorOfKingsPoster from '../../assets/honor_of_kings_poster.webp';
-import CallOfDutyPoster from '../../assets/call_of_duty_poster.webp';
 import PromoImage1 from '../../assets/Promo_Image_1.webp';
 import PromoImage2 from '../../assets/Promo_Image_2.webp';
 import PromoImage3 from '../../assets/Promo_Image_3.webp';
 import TomSkyShopLogo from '../../assets/Tomskyshop_logo.webp';
 
-// Map game slugs to poster images
-const posterMap: Record<string, string> = {
-  'mobile-legends': MobileLegendPoster,
-  'free-fire': FreeFirePoster,
-  'pubg-mobile': PubgMobilePoster,
-  'genshin-impact': GenshinImpactPoster,
-  'valorant': ValorantPoster,
-  'honor-of-kings': HonorOfKingsPoster,
-  'call-of-duty': CallOfDutyPoster,
-  'league-of-legends': LolPoster,
-};
-
 const tabs = [
-  { id: 'all', name: 'Topup Game', active: true },
-  { id: 'voucher', name: 'Voucher & Streaming', active: false },
-];
+  { id: 'all', name: 'Topup Game' },
+  { id: 'voucher', name: 'Voucher & Streaming' },
+] as const;
 
 const banners = [
   { image: PromoImage1, title: 'TomSkyShop', desc: 'Top Up Game Favorit Kamu' },
@@ -63,6 +49,7 @@ interface CategoryItem {
   name: string;
   slug: string;
   icon?: string | null;
+  catalog_group?: 'game' | 'voucher';
 }
 
 function readQueryParamFromUrl(url: string, key: string): string {
@@ -80,7 +67,14 @@ export default function Home() {
     flashSaleProducts: FlashSaleProduct[];
   }>();
   const { games = [], categories = [], flashSaleProducts = [] } = page.props;
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'voucher'>(() => {
+    const urlTab = readQueryParamFromUrl(page.url, 'tab').toLowerCase();
+    const initialCat = readQueryParamFromUrl(page.url, 'category');
+    if (urlTab === 'voucher' || isVoucherCategorySlug(initialCat)) {
+      return 'voucher';
+    }
+    return 'all';
+  });
   const [searchQuery, setSearchQuery] = useState<string>(() => readQueryParamFromUrl(page.url, 'search'));
   const [selectedCategory, setSelectedCategory] = useState<string | null>(() => {
     const initialCat = readQueryParamFromUrl(page.url, 'category');
@@ -93,13 +87,18 @@ export default function Home() {
   useEffect(() => {
     const nextSearch = readQueryParamFromUrl(page.url, 'search');
     const nextCategory = readQueryParamFromUrl(page.url, 'category');
+    const nextTab = readQueryParamFromUrl(page.url, 'tab').toLowerCase();
+    if (nextTab === 'voucher') {
+      setActiveTab('voucher');
+    } else if (nextTab === 'game' || nextTab === 'all') {
+      setActiveTab('all');
+    }
     if (nextSearch !== '') {
       setSearchQuery(nextSearch);
-      setActiveTab('all');
     }
     if (nextCategory !== '') {
       setSelectedCategory(nextCategory);
-      setActiveTab('all');
+      setActiveTab(isVoucherCategorySlug(nextCategory) ? 'voucher' : 'all');
     }
   }, [page.url]);
 
@@ -156,42 +155,57 @@ export default function Home() {
   };
 
   const catalogGames = buildCatalogGames(games);
+  const gameCatalogItems = catalogGames.filter((item) => item.catalogGroup === 'game');
+  const voucherCatalogItems = catalogGames.filter((item) => item.catalogGroup === 'voucher');
 
-  // Gabungkan kategori dari database dan kategori yang ada pada daftar game
-  const categoryOptions: CategoryItem[] = (() => {
+  const buildGroupCategories = (group: 'game' | 'voucher', items: CatalogGameEntry[]): CategoryItem[] => {
     const map = new Map<string, CategoryItem>();
     for (const cat of categories) {
-      if (cat.slug) {
+      const catGroup = cat.catalog_group ?? (isVoucherCategorySlug(cat.slug) ? 'voucher' : 'game');
+      if (cat.slug && catGroup === group) {
         map.set(cat.slug, cat);
       }
     }
-    for (const game of catalogGames) {
-      if (game.categorySlug && game.categoryName && !map.has(game.categorySlug)) {
-        map.set(game.categorySlug, {
-          name: game.categoryName,
-          slug: game.categorySlug,
+    for (const item of items) {
+      if (item.categorySlug && item.categoryName && !map.has(item.categorySlug)) {
+        map.set(item.categorySlug, {
+          name: item.categoryName,
+          slug: item.categorySlug,
+          catalog_group: group,
         });
       }
     }
     return Array.from(map.values());
-  })();
+  };
 
-  const filteredGames = catalogGames.filter((game) => {
+  const gameCategoryOptions = buildGroupCategories('game', gameCatalogItems);
+  const voucherCategoryOptions = buildGroupCategories('voucher', voucherCatalogItems);
+
+  const filteredGames = gameCatalogItems.filter((game) => {
     const matchesCategory = !selectedCategory || game.categorySlug === selectedCategory;
     const matchesSearch = matchesGameQuery(game, searchQuery);
     return matchesCategory && matchesSearch;
   });
+
+  const filteredVouchers = voucherCatalogItems.filter((voucher) => {
+    const matchesCategory = !selectedCategory || voucher.categorySlug === selectedCategory;
+    const matchesSearch = matchesGameQuery(voucher, searchQuery);
+    return matchesCategory && matchesSearch;
+  });
+
   const isSearching = searchQuery.trim().length > 0;
   const isFiltering = Boolean(isSearching || selectedCategory);
 
-  // Pisahkan games menjadi populer dan lainnya (semua game untuk section SEMUA GAME)
+  // Pisahkan games populer dari layanan game aktif yang sinkron dengan Digiflazz
   const popularGameSlugs = ['mobile-legends', 'free-fire', 'pubg-mobile'];
-  const popularGames = catalogGames.filter((game) =>
-    popularGameSlugs.includes(game.slug) ||
-    game.name.toLowerCase().includes('mobile legends') ||
-    game.name.toLowerCase().includes('free fire') ||
-    game.name.toLowerCase().includes('pubg'),
-  ).slice(0, 3);
+  const preferredPopularGames = gameCatalogItems.filter(
+    (game) =>
+      popularGameSlugs.includes(game.slug) ||
+      game.name.toLowerCase().includes('mobile legends') ||
+      game.name.toLowerCase().includes('free fire') ||
+      game.name.toLowerCase().includes('pubg'),
+  );
+  const popularGames = (preferredPopularGames.length > 0 ? preferredPopularGames : gameCatalogItems).slice(0, 3);
 
   // Slider settings
   const sliderSettings = {
@@ -350,7 +364,11 @@ export default function Home() {
                     <Card className="group bg-[#232631] border-0 rounded-xl overflow-hidden hover:scale-105 transition-transform duration-300">
                       <div className="flex items-center gap-4 p-3 sm:p-4 min-h-[140px]">
                         <div className="relative w-24 sm:w-28 md:w-32 aspect-square rounded-xl overflow-hidden flex-shrink-0">
-                          <img src={posterMap[item.game_slug] || MobileLegendPoster} alt={item.name} className="w-full h-full object-cover" />
+                          <img
+                            src={resolveGamePoster(item.game_slug, item.game)}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
                           <div className="absolute top-2 left-2 bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-white text-[10px] font-bold px-2 py-1 rounded-full">
                             -{item.discount}%
                           </div>
@@ -420,19 +438,35 @@ export default function Home() {
           {/* Tabs + Search Bar */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6">
             <div className="flex gap-2 overflow-x-auto">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-6 py-2.5 rounded-full font-semibold whitespace-nowrap transition-all duration-300 cursor-pointer ${
-                    activeTab === tab.id
-                      ? 'bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-white shadow-lg'
-                      : 'bg-[#232631] text-[#8a8f9e] hover:text-white hover:bg-[#2a2d39]'
-                  }`}
-                >
-                  {tab.name}
-                </button>
-              ))}
+              {tabs.map((tab) => {
+                const count = tab.id === 'voucher' ? voucherCatalogItems.length : gameCatalogItems.length;
+                const isActiveTab = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setSelectedCategory(null);
+                    }}
+                    className={`inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 rounded-full font-semibold whitespace-nowrap transition-all duration-300 cursor-pointer ${
+                      isActiveTab
+                        ? 'bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-white shadow-lg'
+                        : 'bg-[#232631] text-[#8a8f9e] hover:text-white hover:bg-[#2a2d39]'
+                    }`}
+                  >
+                    {tab.id === 'voucher' ? <Ticket className="h-4 w-4" /> : <Gamepad2 className="h-4 w-4" />}
+                    <span>{tab.name}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
+                        isActiveTab ? 'bg-white/20 text-white' : 'bg-[#1a1c23] text-slate-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="relative w-full md:w-80 lg:w-96">
@@ -441,13 +475,26 @@ export default function Home() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  if (activeTab !== 'all') {
-                    setActiveTab('all');
+                  const nextVal = e.target.value;
+                  setSearchQuery(nextVal);
+                  if (nextVal.trim() !== '') {
+                    const gameMatches = gameCatalogItems.some((g) => matchesGameQuery(g, nextVal));
+                    const voucherMatches = voucherCatalogItems.some((v) => matchesGameQuery(v, nextVal));
+                    if (activeTab === 'all' && !gameMatches && voucherMatches) {
+                      setActiveTab('voucher');
+                      setSelectedCategory(null);
+                    } else if (activeTab === 'voucher' && !voucherMatches && gameMatches) {
+                      setActiveTab('all');
+                      setSelectedCategory(null);
+                    }
                   }
                 }}
-                placeholder="Cari game di daftar (misal: ML, FF, PUBG)..."
-                aria-label="Cari daftar game"
+                placeholder={
+                  activeTab === 'voucher'
+                    ? 'Cari voucher atau TV (misal: Telkomsel, XL, K-Vision)...'
+                    : 'Cari game atau voucher (misal: ML, FF, PUBG, Genshin)...'
+                }
+                aria-label="Cari daftar layanan game dan voucher"
                 className="w-full h-11 pl-11 pr-10 rounded-full bg-[#232631] border border-[#2a2d39] text-sm text-white placeholder:text-[#8a8f9e] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
               />
               {isSearching && (
@@ -480,7 +527,7 @@ export default function Home() {
                   )}
                 </div>
 
-                {categoryOptions.length > 0 && (
+                {gameCategoryOptions.length > 0 && (
                   <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
                     <button
                       type="button"
@@ -493,7 +540,7 @@ export default function Home() {
                     >
                       Semua Genre
                     </button>
-                    {categoryOptions.map((cat) => (
+                    {gameCategoryOptions.map((cat) => (
                       <button
                         type="button"
                         key={cat.slug}
@@ -532,10 +579,18 @@ export default function Home() {
                           )}
                           {/* Gradient overlay */}
                           <div className="absolute inset-0 bg-gradient-to-t from-[#1a1c23] via-transparent to-transparent" />
+                          {typeof game.productsCount === 'number' && game.productsCount > 0 && (
+                            <div className="absolute top-2.5 right-2.5 rounded-full bg-[#1a1c23]/80 backdrop-blur-sm border border-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-200 tabular-nums">
+                              {game.productsCount} paket
+                            </div>
+                          )}
                         </div>
                         <div className="text-center mt-2">
-                          <p className="text-sm font-medium text-white">
+                          <p className="text-sm font-medium text-white line-clamp-1">
                             {game.name}
+                          </p>
+                          <p className="text-[11px] text-[#8a8f9e] mt-0.5 line-clamp-1">
+                            {game.currency}
                           </p>
                         </div>
                       </Card>
@@ -553,16 +608,30 @@ export default function Home() {
                   <p className="text-sm text-[#8a8f9e] mb-5">
                     Coba kata kunci lain atau pilih genre lainnya.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setSelectedCategory(null);
-                    }}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-sm font-semibold text-white hover:opacity-95 transition cursor-pointer"
-                  >
-                    Tampilkan Semua Game
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedCategory(null);
+                      }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-sm font-semibold text-white hover:opacity-95 transition cursor-pointer"
+                    >
+                      Tampilkan Semua Game
+                    </button>
+                    {filteredVouchers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('voucher');
+                          setSelectedCategory(null);
+                        }}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-blue-500/40 bg-blue-500/10 text-sm font-semibold text-blue-300 hover:bg-blue-500/20 transition cursor-pointer"
+                      >
+                        Lihat {filteredVouchers.length} Voucher &amp; Streaming Cocok
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </>
@@ -570,29 +639,123 @@ export default function Home() {
 
           {/* Tab: Voucher & Streaming */}
           {activeTab === 'voucher' && (
-            <div className="text-center py-20">
-              <div className="text-6xl mb-4">🎁</div>
-              <h3 className="text-xl font-bold text-white mb-2">Voucher & Streaming</h3>
-              <p className="text-slate-400">Coming Soon!</p>
-            </div>
-          )}
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+                <div className="flex items-center gap-2.5">
+                  {selectedCategory === 'tv-streaming' ? (
+                    <Tv className="h-6 w-6 text-cyan-400" />
+                  ) : (
+                    <Ticket className="h-6 w-6 text-blue-400" />
+                  )}
+                  <h2 className="text-xl font-bold text-white">
+                    {isSearching ? 'HASIL PENCARIAN VOUCHER & STREAMING' : 'KATALOG VOUCHER & TV STREAMING'}
+                  </h2>
+                  <span className="text-xs font-semibold text-blue-300 bg-blue-500/15 border border-blue-500/30 px-3 py-1 rounded-full tabular-nums">
+                    {filteredVouchers.length} layanan
+                  </span>
+                </div>
 
-          {/* Tab: Pulsa, Data & E-Wallet */}
-          {activeTab === 'pulsa' && (
-            <div className="text-center py-20">
-              <div className="text-6xl mb-4">📱</div>
-              <h3 className="text-xl font-bold text-white mb-2">Pulsa, Data & E-Wallet</h3>
-              <p className="text-slate-400">Coming Soon!</p>
-            </div>
-          )}
+                {voucherCategoryOptions.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory(null)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                        !selectedCategory
+                          ? 'bg-blue-600/25 border border-blue-500/50 text-blue-300'
+                          : 'bg-[#232631] border border-[#2a2d39] text-[#8a8f9e] hover:text-white hover:bg-[#2a2d39]'
+                      }`}
+                    >
+                      Semua Kategori
+                    </button>
+                    {voucherCategoryOptions.map((cat) => (
+                      <button
+                        type="button"
+                        key={cat.slug}
+                        onClick={() =>
+                          setSelectedCategory((prev) => (prev === cat.slug ? null : cat.slug))
+                        }
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                          selectedCategory === cat.slug
+                            ? 'bg-blue-600/25 border border-blue-500/50 text-blue-300'
+                            : 'bg-[#232631] border border-[#2a2d39] text-[#8a8f9e] hover:text-white hover:bg-[#2a2d39]'
+                        }`}
+                      >
+                        {cat.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-          {/* Tab: Pascabayar */}
-          {activeTab === 'pascabayar' && (
-            <div className="text-center py-20">
-              <div className="text-6xl mb-4">📄</div>
-              <h3 className="text-xl font-bold text-white mb-2">Pascabayar</h3>
-              <p className="text-slate-400">Coming Soon!</p>
-            </div>
+              {filteredVouchers.length > 0 ? (
+                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  {filteredVouchers.map((voucher) => (
+                    <Link key={voucher.slug} href={`/games/${voucher.slug}`}>
+                      <Card className="group overflow-hidden bg-transparent border-0 rounded-2xl hover:scale-105 transition-transform duration-300">
+                        <div className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-[#232631]">
+                          <img
+                            src={voucher.poster}
+                            alt={voucher.name}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#1a1c23] via-transparent to-transparent" />
+                          {typeof voucher.productsCount === 'number' && voucher.productsCount > 0 && (
+                            <div className="absolute top-2.5 right-2.5 rounded-full bg-[#1a1c23]/80 backdrop-blur-sm border border-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-200 tabular-nums">
+                              {voucher.productsCount} paket
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-center mt-2">
+                          <p className="text-sm font-medium text-white line-clamp-1">
+                            {voucher.name}
+                          </p>
+                          <p className="text-[11px] text-[#8a8f9e] mt-0.5 line-clamp-1">
+                            {voucher.categoryName ?? voucher.currency}
+                          </p>
+                        </div>
+                      </Card>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-[#232631] border border-[#2a2d39] rounded-2xl py-14 px-6 text-center">
+                  <Ticket className="h-12 w-12 text-blue-400/70 mx-auto mb-3" />
+                  <h3 className="text-lg font-bold text-white mb-1">
+                    {isSearching
+                      ? `Layanan voucher "${searchQuery}" tidak ditemukan`
+                      : 'Belum ada layanan Voucher & Streaming aktif pada kategori ini'}
+                  </h3>
+                  <p className="text-sm text-[#8a8f9e] mb-5">
+                    Katalog Voucher &amp; TV Streaming mengikuti daftar layanan aktif dari Digiflazz secara otomatis.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    {isFiltering && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedCategory(null);
+                        }}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#1e40af] to-[#3b82f6] text-sm font-semibold text-white hover:opacity-95 transition cursor-pointer"
+                      >
+                        Reset Filter Voucher
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('all');
+                        setSelectedCategory(null);
+                      }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#2a2d39] bg-[#1a1c23] text-sm font-semibold text-slate-200 hover:text-white hover:border-blue-500/40 transition cursor-pointer"
+                    >
+                      Lihat Katalog Topup Game
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </section>
         {/* Footer with Wave Divider */}

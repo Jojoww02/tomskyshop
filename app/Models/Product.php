@@ -125,9 +125,19 @@ class Product extends Model
         );
     }
 
+    public const VOUCHER_PACKAGE_TYPES = [
+        'voucher',
+        'aktivasi_voucher',
+        'paket_tv',
+    ];
+
     public function isPassPackage(): bool
     {
         $type = strtolower(trim((string) ($this->package_type ?? '')));
+        if ($type !== '' && in_array($type, self::VOUCHER_PACKAGE_TYPES, true)) {
+            return false;
+        }
+
         if (
             $type !== ''
             && (

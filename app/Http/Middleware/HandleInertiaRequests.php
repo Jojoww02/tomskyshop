@@ -89,6 +89,9 @@ class HandleInertiaRequests extends Middleware
                     'name' => $game->name,
                     'slug' => $game->slug,
                     'image_url' => $game->image_url,
+                    'catalog_group' => \App\Services\DigiflazzService::isVoucherCategorySlug($game->category?->slug)
+                        ? 'voucher'
+                        : 'game',
                     'category' => $game->category ? [
                         'name' => $game->category->name,
                         'slug' => $game->category->slug,

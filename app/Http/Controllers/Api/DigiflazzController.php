@@ -64,6 +64,21 @@ class DigiflazzController extends Controller
         return response()->json($this->digiflazz->mobileLegendsPriceList());
     }
 
+    public function syncCatalog(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'margin_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'overwrite_prices' => ['nullable', 'boolean'],
+        ]);
+
+        $result = $this->digiflazz->syncCatalogProducts(
+            marginPercent: (float) ($validated['margin_percent'] ?? 10.0),
+            overwritePrices: (bool) ($validated['overwrite_prices'] ?? false),
+        );
+
+        return response()->json($result, $result['ok'] ? 200 : 400);
+    }
+
     public function syncMobileLegends(Request $request): JsonResponse
     {
         $validated = $request->validate([

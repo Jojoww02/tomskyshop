@@ -91,6 +91,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('/orders/{order}', [OrderController::class, 'destroy']);
 
             Route::get('/payments', [PaymentController::class, 'index']);
+            Route::post('/digiflazz/sync-catalog', [DigiflazzController::class, 'syncCatalog']);
             Route::post('/digiflazz/sync-mobile-legends', [DigiflazzController::class, 'syncMobileLegends']);
             Route::post('/digiflazz/deposit', [DigiflazzController::class, 'deposit']);
         });

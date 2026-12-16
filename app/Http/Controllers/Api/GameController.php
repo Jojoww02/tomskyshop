@@ -18,6 +18,18 @@ class GameController extends Controller
     {
         $query = Game::with('category')->active();
 
+        if ($request->filled('group')) {
+            $group = strtolower(trim((string) $request->query('group')));
+            if ($group === 'voucher') {
+                $query->whereHas('category', fn ($q) => $q->whereIn('slug', \App\Services\DigiflazzService::VOUCHER_CATEGORY_SLUGS));
+            } elseif ($group === 'game') {
+                $query->where(function ($q) {
+                    $q->whereDoesntHave('category')
+                        ->orWhereHas('category', fn ($cq) => $cq->whereNotIn('slug', \App\Services\DigiflazzService::VOUCHER_CATEGORY_SLUGS));
+                });
+            }
+        }
+
         if ($request->has('category_id')) {
             $query->where('category_id', $request->category_id);
         }

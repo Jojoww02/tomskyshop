@@ -19,6 +19,7 @@ interface PriceTableRow {
   name: string;
   game_name: string;
   game_slug: string;
+  catalog_group?: 'game' | 'voucher';
   in_stock: boolean;
   is_flash_sale_active: boolean;
   prices: {
@@ -30,7 +31,7 @@ interface PriceTableRow {
 }
 
 type PriceTableProps = PageProps<{
-  games: { id: number; name: string; slug: string; image_url: string | null }[];
+  games: { id: number; name: string; slug: string; image_url: string | null; catalog_group?: 'game' | 'voucher' }[];
   selectedGame: string | null;
   membershipConfig: {
     tom: TierDef;
@@ -47,12 +48,20 @@ function formatRupiah(value: number) {
 
 export default function PriceTablePage() {
   const { games, selectedGame, membershipConfig, currentTier, items } = usePage<PriceTableProps>().props;
+  const [groupFilter, setGroupFilter] = useState<'all' | 'game' | 'voucher'>('all');
   const [gameFilter, setGameFilter] = useState<string>(selectedGame ?? 'all');
   const [search, setSearch] = useState<string>('');
+
+  const visibleServiceOptions = useMemo(() => {
+    if (groupFilter === 'all') return games;
+    return games.filter((g) => (g.catalog_group ?? 'game') === groupFilter);
+  }, [games, groupFilter]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
+      const itemGroup = item.catalog_group ?? 'game';
+      if (groupFilter !== 'all' && itemGroup !== groupFilter) return false;
       if (gameFilter !== 'all' && item.game_slug !== gameFilter) return false;
       if (!q) return true;
       return (
@@ -61,7 +70,7 @@ export default function PriceTablePage() {
         (item.sku ?? '').toLowerCase().includes(q)
       );
     });
-  }, [items, gameFilter, search]);
+  }, [items, groupFilter, gameFilter, search]);
 
   return (
     <AppLayout breadcrumbs={[{ title: 'Beranda', href: '/' }, { title: 'Daftar Harga & Tier', href: '/price-table' }]}>
@@ -99,17 +108,29 @@ export default function PriceTablePage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Cari nama produk, game, atau kode SKU..."
+                  placeholder="Cari nama produk, layanan game/voucher, atau kode SKU..."
                   className="pl-9 bg-[#1a1c23] border-[#2a2d39] text-white"
                 />
               </div>
               <select
+                value={groupFilter}
+                onChange={(e) => {
+                  setGroupFilter(e.target.value as 'all' | 'game' | 'voucher');
+                  setGameFilter('all');
+                }}
+                className="h-10 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white cursor-pointer"
+              >
+                <option value="all">Semua Katalog</option>
+                <option value="game">Top Up Game</option>
+                <option value="voucher">Voucher &amp; Streaming</option>
+              </select>
+              <select
                 value={gameFilter}
                 onChange={(e) => setGameFilter(e.target.value)}
-                className="h-10 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white"
+                className="h-10 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white cursor-pointer"
               >
-                <option value="all">Semua Game ({items.length} Produk)</option>
-                {games.map((g) => (
+                <option value="all">Semua Layanan ({filteredItems.length} Produk)</option>
+                {visibleServiceOptions.map((g) => (
                   <option key={g.id} value={g.slug}>
                     {g.name}
                   </option>
@@ -121,7 +142,7 @@ export default function PriceTablePage() {
               <table className="w-full text-left text-sm">
                 <thead className="bg-[#1a1c23] text-xs uppercase text-[#8a8f9e]">
                   <tr>
-                    <th className="px-4 py-3.5">Game &amp; Produk</th>
+                    <th className="px-4 py-3.5">Layanan &amp; Produk</th>
                     <th className={`px-4 py-3.5 ${currentTier === 'regular' ? 'bg-slate-800/80 text-white' : ''}`}>
                       Reguler
                     </th>
@@ -151,7 +172,14 @@ export default function PriceTablePage() {
                     filteredItems.map((row) => (
                       <tr key={row.id} className="hover:bg-[#2a2d39]/60 transition">
                         <td className="px-4 py-3">
-                          <div className="text-xs text-[#8a8f9e]">{row.game_name}</div>
+                          <div className="flex items-center gap-1.5 text-xs text-[#8a8f9e]">
+                            <span>{row.game_name}</span>
+                            {row.catalog_group === 'voucher' && (
+                              <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300">
+                                Voucher
+                              </span>
+                            )}
+                          </div>
                           <Link href={`/games/${row.game_slug}`} className="font-semibold text-white hover:text-blue-300">
                             {row.name}
                           </Link>

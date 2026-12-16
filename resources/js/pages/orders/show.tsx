@@ -80,7 +80,7 @@ interface OrderDetail {
   digiflazz_sn?: string | null;
   digiflazz_message?: string | null;
   has_coupon?: boolean;
-  game: { id: number; name: string; slug: string } | null;
+  game: { id: number; name: string; slug: string; catalog_group?: 'game' | 'voucher' } | null;
   product: { id: number; name: string; slug: string } | null;
   payment: {
     id: number;
@@ -121,11 +121,13 @@ export default function OrderShow() {
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedAmount, setCopiedAmount] = useState(false);
   const [copiedAccount, setCopiedAccount] = useState(false);
+  const [copiedSn, setCopiedSn] = useState(false);
   const [checkingNow, setCheckingNow] = useState(false);
   const [gatewayWarning, setGatewayWarning] = useState<string | null>(null);
   const [countdown, setCountdown] = useState<string | null>(() => formatCountdown(order.payment?.metadata?.expires_at));
 
   const isAdmin = Boolean(auth?.user?.is_admin || auth?.user?.role === 'admin');
+  const isVoucherOrder = liveOrder.game?.catalog_group === 'voucher';
   const isQrisOrder = liveOrder.payment_method === 'qris' || liveOrder.payment_method === 'shopeepay';
   const isManualTransferOrder = liveOrder.payment_method === 'manual_transfer';
   const qrisPayload = liveOrder.payment?.metadata?.qris_payload ?? null;
@@ -313,7 +315,9 @@ export default function OrderShow() {
                   <p className="mt-1 text-xs text-amber-200/90">
                     {isManualTransferOrder
                       ? 'Silakan transfer sesuai nominal unik ke rekening Muhammad Pratomo di bawah ini, lalu unggah bukti transfer agar Admin dapat memverifikasi dan memproses pesanan Anda.'
-                      : 'Pesanan sedang menunggu konfirmasi pembayaran otomatis. Diamond akan langsung dikirim ke akun game begitu pembayaran terverifikasi (tanpa perlu persetujuan Admin).'}
+                      : isVoucherOrder
+                        ? 'Pesanan sedang menunggu konfirmasi pembayaran otomatis. Kode voucher / paket akan langsung diproses begitu pembayaran terverifikasi.'
+                        : 'Pesanan sedang menunggu konfirmasi pembayaran otomatis. Item top-up akan langsung dikirim ke akun game begitu pembayaran terverifikasi (tanpa perlu persetujuan Admin).'}
                   </p>
                   {liveOrder.payment_method === 'dana' &&
                     !liveOrder.payment?.metadata?.checkout_url &&
@@ -708,9 +712,13 @@ export default function OrderShow() {
             <div className="flex items-start gap-3 rounded-2xl border border-blue-500/40 bg-blue-500/10 p-5 text-blue-100">
               <Loader2 className="mt-0.5 h-6 w-6 flex-shrink-0 text-blue-400 animate-spin" />
               <div>
-                <div className="font-semibold text-white">Pembayaran Masuk — Mengirim Diamond...</div>
+                <div className="font-semibold text-white">
+                  {isVoucherOrder
+                    ? 'Pembayaran Masuk — Memproses Voucher / Paket...'
+                    : 'Pembayaran Masuk — Mengirim Item Top Up...'}
+                </div>
                 <p className="mt-1 text-xs text-blue-200/90">
-                  Pembayaran telah terkonfirmasi otomatis oleh Payment Gateway. Sistem sedang memproses pengiriman item ke akun game Anda, halaman ini akan diperbarui otomatis.
+                  Pembayaran telah terkonfirmasi otomatis. Sistem sedang memproses pesanan Anda ke server Digiflazz, halaman ini akan diperbarui otomatis.
                 </p>
               </div>
             </div>
@@ -720,9 +728,15 @@ export default function OrderShow() {
             <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-5 text-emerald-100">
               <CheckCircle2 className="mt-0.5 h-6 w-6 flex-shrink-0 text-emerald-400" />
               <div>
-                <div className="font-semibold text-white">Transaksi Selesai — Diamond Telah Masuk!</div>
+                <div className="font-semibold text-white">
+                  {isVoucherOrder
+                    ? 'Transaksi Selesai — Voucher / Paket Berhasil Diproses!'
+                    : 'Transaksi Selesai — Top Up Telah Masuk!'}
+                </div>
                 <p className="mt-1 text-xs text-emerald-200/90">
-                  Pembayaran tervalidasi &amp; produk telah berhasil dikirim ke akun {liveOrder.target_nickname ?? liveOrder.target_user_id}.
+                  {isVoucherOrder
+                    ? `Pembayaran tervalidasi & layanan telah diproses untuk tujuan ${liveOrder.target_user_id}. Cek Kode Voucher / SN di rincian pesanan di bawah.`
+                    : `Pembayaran tervalidasi & produk telah berhasil dikirim ke akun ${liveOrder.target_nickname ?? liveOrder.target_user_id}.`}
                 </p>
               </div>
             </div>
@@ -841,7 +855,9 @@ export default function OrderShow() {
                   <div className="font-semibold text-white">{liveOrder.product?.name ?? '-'}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-[#8a8f9e]">Target User ID</div>
+                  <div className="text-xs text-[#8a8f9e]">
+                    {isVoucherOrder ? 'Tujuan / Nomor Pelanggan' : 'Target User ID'}
+                  </div>
                   <div className="font-semibold text-white">{liveOrder.target_user_id}</div>
                   {liveOrder.target_nickname && (
                     <div className="text-xs text-emerald-400 mt-0.5">Nickname: {liveOrder.target_nickname}</div>
@@ -856,9 +872,33 @@ export default function OrderShow() {
                   <div className="font-semibold text-white">{formatRupiah(liveOrder.final_amount)}</div>
                 </div>
                 {liveOrder.digiflazz_sn && (
-                  <div className="md:col-span-2">
-                    <div className="text-xs text-[#8a8f9e]">Serial Number (SN)</div>
-                    <div className="font-mono font-semibold text-emerald-400 break-all">{liveOrder.digiflazz_sn}</div>
+                  <div className="md:col-span-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs text-emerald-200/80">
+                          {isVoucherOrder ? 'Kode Voucher / Serial Number (SN)' : 'Serial Number (SN)'}
+                        </div>
+                        <div className="mt-0.5 font-mono font-bold text-emerald-300 break-all">
+                          {liveOrder.digiflazz_sn}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(liveOrder.digiflazz_sn ?? '');
+                            setCopiedSn(true);
+                            window.setTimeout(() => setCopiedSn(false), 2000);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-[#1a1c23] hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-emerald-300 cursor-pointer"
+                      >
+                        {copiedSn ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedSn ? 'SN Tersalin' : 'Salin SN'}
+                      </button>
+                    </div>
                   </div>
                 )}
                 {liveOrder.digiflazz_message && (
