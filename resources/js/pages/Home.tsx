@@ -256,7 +256,7 @@ export default function Home() {
     <AppLayout>
       <Head title="TomSkyShop - Top Up Game Tercepat & Termurah" />
 
-      <div className="min-h-screen bg-[#1a1c23]">
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#1a1c23]">
         {/* Hero Banner Carousel */}
         <section className="relative w-full overflow-hidden bg-[#1a1c23] py-4">
           <style>{`
@@ -327,8 +327,8 @@ export default function Home() {
 
         {/* Flash Sale Section */}
         {flashSaleProducts.length > 0 && isFlashSaleActive && (
-          <section className="px-3 sm:px-4 lg:px-6 pb-8">
-            <div className="flex items-center gap-4 mb-6">
+          <section className="px-3 sm:px-4 lg:px-6 pb-8 overflow-hidden">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 mb-6">
               <div className="flex items-center gap-2">
                 <Zap className="h-7 w-7 text-yellow-400 fill-yellow-400" />
                 <h2 className="text-2xl font-bold text-white">FLASH SALE</h2>
@@ -418,11 +418,11 @@ export default function Home() {
                         <div className="w-full h-full flex items-center justify-center text-2xl">🎮</div>
                       )}
                     </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-white">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-white truncate">
                         {game.name}
                       </p>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="text-xs text-slate-400 mt-1 truncate">
                         {game.currency}
                       </p>
                     </div>

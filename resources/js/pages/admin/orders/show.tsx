@@ -93,7 +93,7 @@ export default function AdminOrdersShow() {
     >
       <Head title={`Admin - Order ${order.order_number}`} />
 
-      <div className="mx-auto w-full max-w-6xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl min-w-0 overflow-x-clip px-4 py-8">
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="font-orbitron text-3xl font-bold text-white">Detail Order</h1>
@@ -110,8 +110,8 @@ export default function AdminOrdersShow() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-5">
-          <div className="lg:col-span-3">
-            <Card className="border-slate-800 bg-slate-900/80">
+          <div className="lg:col-span-3 min-w-0">
+            <Card className="min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
               <CardContent className="p-6">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
@@ -199,9 +199,9 @@ export default function AdminOrdersShow() {
             </Card>
           </div>
 
-          <div className="lg:col-span-2 space-y-6">
+          <div className="lg:col-span-2 min-w-0 space-y-6">
             {isManualOrder && (
-              <Card className="border-blue-500/40 bg-slate-900/90">
+              <Card className="min-w-0 overflow-hidden border-blue-500/40 bg-slate-900/90">
                 <CardContent className="p-6 space-y-4">
                   <div className="flex items-center gap-2 text-lg font-semibold text-white">
                     <FileCheck2 className="h-5 w-5 text-blue-400" />
@@ -325,7 +325,7 @@ export default function AdminOrdersShow() {
               </Card>
             )}
 
-            <Card className="border-slate-800 bg-slate-900/80">
+            <Card className="min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
               <CardContent className="p-6">
                 <div className="text-lg font-semibold text-white">Aksi Admin</div>
                 <div className="mt-4 space-y-4">

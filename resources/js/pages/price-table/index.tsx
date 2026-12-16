@@ -76,34 +76,34 @@ export default function PriceTablePage() {
     <AppLayout breadcrumbs={[{ title: 'Beranda', href: '/' }, { title: 'Daftar Harga & Tier', href: '/price-table' }]}>
       <Head title="Daftar Harga & Perbandingan Tier Membership - TomSkyShop" />
 
-      <div className="mx-auto w-full max-w-7xl px-4 py-8 space-y-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between rounded-2xl border border-amber-500/30 bg-gradient-to-r from-[#1f2333] via-[#232631] to-[#292234] p-6">
-          <div>
+      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-3 sm:px-4 py-6 sm:py-8 space-y-6">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between rounded-2xl border border-amber-500/30 bg-gradient-to-r from-[#1f2333] via-[#232631] to-[#292234] p-4 sm:p-6 min-w-0">
+          <div className="min-w-0">
             <div className="inline-flex items-center gap-2 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
-              <TableProperties className="h-3.5 w-3.5" />
-              Perbandingan Harga Semua Tier
+              <TableProperties className="h-3.5 w-3.5 flex-shrink-0" />
+              <span>Perbandingan Harga Semua Tier</span>
             </div>
-            <h1 className="mt-2 font-orbitron text-2xl sm:text-3xl font-extrabold text-white">
+            <h1 className="mt-2 font-orbitron text-xl sm:text-3xl font-extrabold text-white break-words">
               Daftar Harga Produk &amp; Diskon Member
             </h1>
-            <p className="mt-1 text-sm text-slate-300">
+            <p className="mt-1 text-xs sm:text-sm text-slate-300">
               Bandingkan harga Reguler dengan {membershipConfig.tom.name} (-{membershipConfig.tom.discountPercent}%),{' '}
               {membershipConfig.tomtom.name} (-{membershipConfig.tomtom.discountPercent}%), hingga{' '}
               {membershipConfig.tomtomtom.name} (-{membershipConfig.tomtomtom.discountPercent}%).
             </p>
           </div>
-          <Link href="/membership">
-            <Button className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold cursor-pointer whitespace-nowrap">
+          <Link href="/membership" className="w-full md:w-auto">
+            <Button className="w-full md:w-auto bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold cursor-pointer">
               <Crown className="mr-2 h-4 w-4" />
               Upgrade Membership Sekarang
             </Button>
           </Link>
         </div>
 
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
-          <CardContent className="p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
+          <CardContent className="p-4 sm:p-5 space-y-4 min-w-0">
+            <div className="flex flex-col sm:flex-row gap-3 min-w-0">
+              <div className="relative flex-1 min-w-0">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8a8f9e]" />
                 <Input
                   value={search}
@@ -118,7 +118,7 @@ export default function PriceTablePage() {
                   setGroupFilter(e.target.value as 'all' | 'game' | 'voucher');
                   setGameFilter('all');
                 }}
-                className="h-10 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white cursor-pointer"
+                className="h-10 w-full sm:w-auto max-w-full min-w-0 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white cursor-pointer"
               >
                 <option value="all">Semua Katalog</option>
                 <option value="game">Top Up Game</option>
@@ -127,7 +127,7 @@ export default function PriceTablePage() {
               <select
                 value={gameFilter}
                 onChange={(e) => setGameFilter(e.target.value)}
-                className="h-10 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white cursor-pointer"
+                className="h-10 w-full sm:w-auto max-w-full min-w-0 rounded-md border border-[#2a2d39] bg-[#1a1c23] px-3 text-sm text-white cursor-pointer"
               >
                 <option value="all">Semua Layanan ({filteredItems.length} Produk)</option>
                 {visibleServiceOptions.map((g) => (
