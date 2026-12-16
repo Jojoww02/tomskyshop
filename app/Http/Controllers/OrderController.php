@@ -32,8 +32,7 @@ class OrderController extends Controller
     public function checkout(
         Request $request,
         DigiflazzService $digiflazz,
-        MembershipService $membership,
-    ): Response {
+    ): RedirectResponse {
         $data = $request->validate([
             'product_id' => ['required', 'integer'],
             'target_user_id' => ['required', 'string', 'max:100'],
@@ -42,17 +41,12 @@ class OrderController extends Controller
         ]);
 
         $product = Product::query()
-            ->with(['game'])
+            ->with(['game.category'])
             ->whereKey($data['product_id'])
             ->where('is_active', true)
             ->firstOrFail();
 
-        if ($product->game?->slug === 'mobile-legends') {
-            $digits = preg_replace('/\D+/', '', $data['target_user_id']);
-            if (strlen((string) $digits) < 6) {
-                abort(422, 'Format User ID & Zone ID Mobile Legends tidak valid.');
-            }
-        }
+        $this->validateTargetIdentifier($product->game, $data['target_user_id'], $digiflazz);
 
         $customerNo = $digiflazz->formatCustomerNo($product->game, $data['target_user_id']);
         $verifiedAccount = $product->game
@@ -63,94 +57,18 @@ class OrderController extends Controller
             abort(422, 'Akun game belum tervalidasi. Silakan lakukan Cek ID terlebih dahulu.');
         }
 
-        $quantity = (int) ($data['quantity'] ?? 1);
-        $buyer = $request->user() ? Buyer::resolveForUser($request->user()) : null;
-        $tierPricing = $membership->calculateProductPricing($product, $buyer?->membership_tier);
-        $unitPrice = (int) $tierPricing['member_price'];
-        $regularUnitPrice = (int) $tierPricing['regular_price'];
-        $totalAmount = $unitPrice * $quantity;
-
-        $appliedPromoPayload = null;
-        $promoError = null;
-        $rawDiscountCode = !empty($data['discount_code']) ? strtoupper(trim((string) $data['discount_code'])) : '';
-        if ($rawDiscountCode !== '') {
-            $promo = Promo::query()->valid()->where('code', $rawDiscountCode)->first();
-            $minOrder = $promo ? (int) round((float) $promo->min_order_amount) : 0;
-            if (!$promo || !$promo->isValid()) {
-                $promoError = 'Kode kupon yang dipilih sudah tidak valid atau kedaluwarsa.';
-            } elseif ($totalAmount < $minOrder) {
-                $promoError = 'Minimal transaksi untuk kupon ' . $promo->code . ' adalah Rp ' . number_format($minOrder, 0, ',', '.') . '.';
-            } else {
-                $promoDiscountAmount = (int) round((float) $promo->calculateDiscount($totalAmount));
-                $appliedPromoPayload = [
-                    'code' => $promo->code,
-                    'name' => $promo->name,
-                    'discount_amount' => $promoDiscountAmount,
-                    'final_amount' => max(0, $totalAmount - $promoDiscountAmount),
-                ];
-            }
+        if (!$product->game) {
+            return redirect()->route('home');
         }
 
-        $paymentMethods = PaymentMethod::query()
-            ->active()
-            ->orderBy('sort_order')
-            ->get()
-            ->map(fn (PaymentMethod $method) => [
-                'id' => $method->id,
-                'name' => $method->name,
-                'code' => $method->code,
-                'type' => $method->type,
-                'account_number' => $method->account_number,
-                'account_name' => $method->account_name,
-                'min_amount' => (float) $method->min_amount,
-                'max_amount' => $method->max_amount ? (float) $method->max_amount : null,
-            ])
-            ->values();
-
-        return Inertia::render('checkout/index', [
-            'product' => [
-                'id' => $product->id,
-                'name' => $product->name,
-                'price' => (float) $unitPrice,
-                'base_price' => (float) $product->price,
-                'original_price' => $product->original_price ? (float) $product->original_price : null,
-                'is_flash_sale_active' => $product->isFlashSaleActive(),
-                'package_type' => $product->package_type,
-                'game_currency_amount' => $product->game_currency_amount,
-                'bonus_amount' => $product->bonus_amount,
-                'stock' => $product->stock,
-                'in_stock' => $product->stock === -1 || $product->stock >= $quantity,
-            ],
-            'game' => $product->game ? [
-                'id' => $product->game->id,
-                'name' => $product->game->name,
-                'slug' => $product->game->slug,
-            ] : null,
+        $query = array_filter([
+            'product_id' => $product->id,
             'target_user_id' => $data['target_user_id'],
-            'target_nickname' => $verifiedAccount['nickname'] ?? null,
-            'account_verified' => $verifiedAccount !== null,
-            'quantity' => $quantity,
-            'pricing' => [
-                'unit_price' => $unitPrice,
-                'regular_unit_price' => $regularUnitPrice,
-                'total_amount' => $totalAmount,
-                'membership_tier' => $tierPricing['tier'],
-                'membership_tier_name' => $tierPricing['tier_name'],
-                'membership_discount_percent' => $tierPricing['discount_percent'],
-                'membership_unit_savings' => $tierPricing['savings'],
-            ],
-            'paymentMethods' => $paymentMethods,
-            'appliedPromo' => $appliedPromoPayload,
-            'promoError' => $promoError,
-            'manualAccounts' => array_values((array) config('services.wallet.manual_accounts', [])),
-            'buyerWallet' => $buyer ? [
-                'id' => $buyer->id,
-                'balance' => (int) $buyer->balance,
-                'phone' => $buyer->phone ?: $request->user()?->phone,
-                'status' => $buyer->status,
-                'membership_tier' => $buyer->membership_tier ?: Buyer::TIER_REGULAR,
-            ] : null,
-        ]);
+            'quantity' => (int) ($data['quantity'] ?? 1),
+            'discount_code' => !empty($data['discount_code']) ? strtoupper(trim((string) $data['discount_code'])) : null,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        return redirect()->route('games.show', array_merge(['slug' => $product->game->slug], $query));
     }
 
     public function store(
@@ -206,18 +124,13 @@ class OrderController extends Controller
         ) {
             // Anti-Inspect Element: selalu ambil harga asli produk langsung dari database dengan row lock
             $product = Product::query()
-                ->with(['game'])
+                ->with(['game.category'])
                 ->whereKey($data['product_id'])
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($product->game?->slug === 'mobile-legends') {
-                $digits = preg_replace('/\D+/', '', $data['target_user_id']);
-                if (strlen((string) $digits) < 6) {
-                    abort(422, 'Format User ID & Zone ID Mobile Legends tidak valid.');
-                }
-            }
+            $this->validateTargetIdentifier($product->game, $data['target_user_id'], $digiflazz);
 
             $customerNo = $digiflazz->formatCustomerNo($product->game, $data['target_user_id']);
             $verifiedAccount = $product->game
@@ -445,7 +358,7 @@ class OrderController extends Controller
         ShopeePayQrisService $shopeePayQris,
     ): Response {
         $order = Order::query()
-            ->with(['game', 'product', 'payment'])
+            ->with(['game.category', 'product', 'payment'])
             ->where('order_number', $orderNumber)
             ->where('user_id', $request->user()->id)
             ->firstOrFail();
@@ -454,7 +367,7 @@ class OrderController extends Controller
 
         if ($order->payment_status === Order::PAYMENT_STATUS_PAID && $order->status === Order::STATUS_PROCESSING) {
             $order = $digiflazz->syncOrderStatus($order);
-            $order->load(['game', 'product', 'payment']);
+            $order->load(['game.category', 'product', 'payment']);
         }
 
         return Inertia::render('orders/show', [
@@ -484,6 +397,9 @@ class OrderController extends Controller
                     'id' => $order->game->id,
                     'name' => $order->game->name,
                     'slug' => $order->game->slug,
+                    'catalog_group' => DigiflazzService::isVoucherCategorySlug($order->game->category?->slug)
+                        ? 'voucher'
+                        : 'game',
                 ] : null,
                 'product' => $order->product ? [
                     'id' => $order->product->id,
@@ -786,5 +702,44 @@ class OrderController extends Controller
         abort_unless(is_string($storagePath) && $storagePath !== '' && Storage::disk('local')->exists($storagePath), 404);
 
         return Storage::disk('local')->response($storagePath);
+    }
+
+    private function validateTargetIdentifier(?Game $game, string $rawTarget, DigiflazzService $digiflazz): void
+    {
+        if (!$game) {
+            return;
+        }
+
+        if ($game->slug === 'mobile-legends') {
+            $digits = preg_replace('/\D+/', '', $rawTarget);
+            if (strlen((string) $digits) < 6) {
+                abort(422, 'Format User ID & Zone ID Mobile Legends tidak valid.');
+            }
+            return;
+        }
+
+        if ($game->slug === 'genshin-impact') {
+            $formattedGenshin = $digiflazz->formatGenshinCustomerNo($rawTarget);
+            $uidDigits = explode('|', $formattedGenshin)[0] ?? '';
+            if ($formattedGenshin === '' || strlen($uidDigits) < 5) {
+                abort(422, 'Format UID & Server Genshin Impact tidak valid.');
+            }
+            return;
+        }
+
+        $mode = DigiflazzService::resolveTargetInputMode($game->slug, $game->category?->slug);
+        $formatted = $digiflazz->formatCustomerNo($game, $rawTarget);
+
+        if ($mode === 'voucher' && strlen(preg_replace('/\D+/', '', $formatted) ?? '') < 8) {
+            abort(422, 'Nomor HP tujuan penerima kode voucher tidak valid.');
+        }
+
+        if ($mode === 'aktivasi_voucher' && strlen($formatted) < 6) {
+            abort(422, 'Nomor seri / barcode voucher fisik yang dimasukkan tidak valid.');
+        }
+
+        if ($mode === 'tv' && strlen($formatted) < 5) {
+            abort(422, 'Nomor Pelanggan / ID STB Decoder tidak valid.');
+        }
     }
 }

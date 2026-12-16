@@ -76,10 +76,15 @@ class OrderCheckoutAndWheelTest extends TestCase
 
         $this->actingAs($user, 'web');
 
-        // Official Admin promo code works cleanly
-        $this->get('/checkout?product_id=' . $product->id . '&target_user_id=' . urlencode('12345678 (1234)'))
+        // Game page now serves single-page checkout directly (paymentMethods + promo + ID check in one screen)
+        $this->get('/games/mobile-legends')
             ->assertOk()
-            ->assertSee('checkout\\/index');
+            ->assertSee('games\\/show')
+            ->assertSee('bca');
+
+        // Legacy /checkout route redirects straight to /games/{slug} without a second confirmation page
+        $this->get('/checkout?product_id=' . $product->id . '&target_user_id=' . urlencode('12345678 (1234)'))
+            ->assertRedirectContains('/games/mobile-legends?product_id=' . $product->id);
 
         $this->post('/orders', [
             'product_id' => $product->id,

@@ -147,19 +147,33 @@ class MembershipController extends Controller
     /**
      * Halaman & API Daftar Harga Perbandingan Tier (Reguler, Tier Tom, Tier TomTom, Tier TomTomTom).
      */
-    public function priceTable(Request $request, MembershipService $membership): Response|JsonResponse
+    public function priceTable(Request $request, MembershipService $membership, \App\Services\DigiflazzService $digiflazz): Response|JsonResponse
     {
+        $digiflazz->autoSyncCatalog();
+
         $config = $membership->getMembershipConfig();
         $selectedGameSlug = trim((string) $request->query('game', ''));
         $buyer = $request->user() ? Buyer::resolveForUser($request->user()) : null;
 
         $games = Game::query()
+            ->with(['category:id,name,slug'])
             ->active()
             ->orderBy('sort_order')
-            ->get(['id', 'name', 'slug', 'image_url']);
+            ->get(['id', 'name', 'slug', 'image_url', 'category_id'])
+            ->map(fn (Game $game) => [
+                'id' => $game->id,
+                'name' => $game->name,
+                'slug' => $game->slug,
+                'image_url' => $game->image_url,
+                'catalog_group' => \App\Services\DigiflazzService::isVoucherCategorySlug($game->category?->slug)
+                    ? 'voucher'
+                    : 'game',
+            ])
+            ->values();
 
         $productsQuery = Product::query()
-            ->with(['game:id,name,slug'])
+            ->with(['game.category'])
+            ->whereHas('game', fn ($q) => $q->active())
             ->active()
             ->orderBy('game_id')
             ->orderBy('price');
@@ -177,6 +191,9 @@ class MembershipController extends Controller
                 'name' => $product->name,
                 'game_name' => $product->game?->name ?? '-',
                 'game_slug' => $product->game?->slug ?? '',
+                'catalog_group' => \App\Services\DigiflazzService::isVoucherCategorySlug($product->game?->category?->slug)
+                    ? 'voucher'
+                    : 'game',
                 'in_stock' => $product->stock === -1 || $product->stock > 0,
                 'is_flash_sale_active' => $product->isFlashSaleActive(),
                 'prices' => $tiers,

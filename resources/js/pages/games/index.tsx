@@ -156,7 +156,7 @@ export default function GamesIndex() {
 
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {filteredGames.map((game: Game) => {
-                  const poster = resolveGamePoster(game.slug, game.name, game.image_url);
+                  const poster = resolveGamePoster(game.slug, game.name, game.image_url, game.category?.slug);
 
                   return (
                     <Link key={game.id} href={`/games/${game.slug}`}>

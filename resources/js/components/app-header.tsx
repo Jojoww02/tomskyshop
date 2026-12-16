@@ -160,14 +160,19 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
       return;
     }
 
-    router.visit(trimmed ? `/?search=${encodeURIComponent(trimmed)}#katalog-game` : '/#katalog-game');
+    const onlyVouchers =
+      trimmed && matchingGames.length > 0 && matchingGames.every((g) => g.catalogGroup === 'voucher');
+    const tabParam = onlyVouchers ? '&tab=voucher' : '';
+    router.visit(
+      trimmed ? `/?search=${encodeURIComponent(trimmed)}${tabParam}#katalog-game` : '/#katalog-game',
+    );
   };
 
   const renderDropdownResults = () => (
     <div className="absolute left-0 right-0 top-full mt-2 rounded-2xl border border-[#2a2d39] bg-[#232631] shadow-2xl shadow-black/60 overflow-hidden z-50">
       <div className="px-3.5 py-2 border-b border-[#2a2d39] flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8a8f9e]">
-          {query.trim() ? `Hasil Pencarian (${matchingGames.length})` : 'Daftar Game Populer'}
+          {query.trim() ? `Hasil Pencarian (${matchingGames.length})` : 'Katalog Game & Voucher'}
         </span>
         <Link
           href={query.trim() ? `/?search=${encodeURIComponent(query.trim())}#katalog-game` : '/#katalog-game'}
@@ -177,7 +182,7 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
           }}
           className="text-xs text-blue-400 hover:text-blue-300 font-medium inline-flex items-center gap-1"
         >
-          Katalog Game
+          Semua Katalog
           <ArrowRight className="h-3 w-3" />
         </Link>
       </div>
@@ -203,7 +208,14 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-white truncate">{game.name}</div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-white truncate">{game.name}</span>
+                  {game.catalogGroup === 'voucher' && (
+                    <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-blue-300 flex-shrink-0">
+                      Voucher
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-[#8a8f9e] truncate">
                   {game.currency}
                   {game.categoryName ? ` • ${game.categoryName}` : ''}
@@ -534,8 +546,8 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
                         setIsDropdownOpen(false);
                       }
                     }}
-                    placeholder="Cari game..."
-                    aria-label="Cari game"
+                    placeholder="Cari game atau voucher..."
+                    aria-label="Cari game atau voucher"
                     className="h-9 w-full rounded-full bg-[#232631] border border-[#2a2d39] pl-10 pr-8 text-sm text-white placeholder:text-[#8a8f9e] focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                   />
                   {query && (
@@ -632,7 +644,7 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
                     setQuery(e.target.value);
                     setIsDropdownOpen(true);
                   }}
-                  placeholder="Cari game favoritmu..."
+                  placeholder="Cari game atau voucher favoritmu..."
                   className="h-10 w-full rounded-full bg-[#232631] border border-[#2a2d39] pl-10 pr-9 text-sm text-white placeholder:text-[#8a8f9e] focus:outline-none focus:border-blue-500"
                 />
                 {query && (

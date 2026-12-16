@@ -426,10 +426,10 @@ class DigiflazzMobileLegendsTest extends TestCase
 
         Http::assertSentCount(1);
 
-        // Now checkout and order creation succeed and persist target_nickname
+        // Now single-page game order flow and legacy /checkout redirect succeed and persist target_nickname
         $this->actingAs($user)
             ->get('/checkout?product_id=' . $product->id . '&target_user_id=' . urlencode('12345678 (1234)'))
-            ->assertOk();
+            ->assertRedirect();
 
         $this->actingAs($user)
             ->post('/orders', [

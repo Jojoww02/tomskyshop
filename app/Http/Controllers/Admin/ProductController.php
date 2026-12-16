@@ -17,7 +17,7 @@ class ProductController extends Controller
     public function index(Request $request): Response
     {
         $products = Product::query()
-            ->with(['game'])
+            ->with(['game.category'])
             ->when($request->integer('game_id'), fn ($q, $gameId) => $q->where('game_id', $gameId))
             ->when($request->string('source')->toString() === 'digiflazz', fn ($q) => $q->whereNotNull('buyer_sku_code')->where('buyer_sku_code', '!=', ''))
             ->when($request->string('status')->toString() === 'active', fn ($q) => $q->where('is_active', true))
@@ -29,7 +29,9 @@ class ProductController extends Controller
             ->through(function (Product $product) {
                 return [
                     'id' => $product->id,
-                    'type' => 'game_topup',
+                    'type' => DigiflazzService::isVoucherCategorySlug($product->game?->category?->slug)
+                        ? 'voucher_streaming'
+                        : 'game_topup',
                     'game_id' => $product->game_id,
                     'name' => $product->name,
                     'slug' => $product->slug,
@@ -83,22 +85,29 @@ class ProductController extends Controller
         $validated = $request->validate([
             'margin_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'overwrite_prices' => ['nullable', 'boolean'],
+            'scope' => ['nullable', 'string', 'in:all,mobile-legends'],
         ]);
 
-        $result = $digiflazz->syncMobileLegendsProducts(
-            marginPercent: (float) ($validated['margin_percent'] ?? 10.0),
-            overwritePrices: (bool) ($validated['overwrite_prices'] ?? false),
-        );
+        $scope = $validated['scope'] ?? 'all';
+        $margin = (float) ($validated['margin_percent'] ?? 10.0);
+        $overwrite = (bool) ($validated['overwrite_prices'] ?? false);
+
+        $result = $scope === 'mobile-legends'
+            ? $digiflazz->syncMobileLegendsProducts(marginPercent: $margin, overwritePrices: $overwrite)
+            : $digiflazz->syncCatalogProducts(marginPercent: $margin, overwritePrices: $overwrite);
 
         return redirect()
             ->route('admin.products.index', ['source' => 'digiflazz'])
             ->with('sync_result', [
                 'ok' => $result['ok'],
                 'message' => $result['message'],
+                'services_active' => $result['services_active'] ?? null,
+                'services_deactivated' => $result['services_deactivated'] ?? null,
                 'created' => $result['created'] ?? 0,
                 'updated' => $result['updated'] ?? 0,
                 'deactivated' => $result['deactivated'] ?? 0,
                 'check_sku_code' => $result['check_sku_code'] ?? null,
+                'check_skus' => $result['check_skus'] ?? null,
             ]);
     }
 
