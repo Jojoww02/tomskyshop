@@ -107,13 +107,13 @@ export default function AdminProductsIndex() {
     >
       <Head title="Admin - Produk" />
 
-      <div className="mx-auto w-full max-w-7xl px-4 py-8">
+      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-4 py-8">
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="font-orbitron text-3xl font-bold text-white">Produk</h1>
             <p className="mt-1 text-slate-400">Update stock, harga, denom, flash sale, dan status produk.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href="/admin">
               <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800">
                 Dashboard
@@ -128,7 +128,7 @@ export default function AdminProductsIndex() {
           </div>
         </div>
 
-        <Card className="mb-6 border-slate-800 bg-slate-900/80">
+        <Card className="mb-6 min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
           <CardContent className="p-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
@@ -143,7 +143,7 @@ export default function AdminProductsIndex() {
                 <select
                   value={syncScope}
                   onChange={(e) => setSyncScope(e.target.value as 'all' | 'mobile-legends')}
-                  className="h-9 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white cursor-pointer"
+                  className="h-9 max-w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-white cursor-pointer"
                 >
                   <option value="all">Semua Layanan Game &amp; Voucher</option>
                   <option value="mobile-legends">Hanya Mobile Legends</option>
@@ -235,7 +235,7 @@ export default function AdminProductsIndex() {
           </CardContent>
         </Card>
 
-        <Card className="border-slate-800 bg-slate-900/80">
+        <Card className="min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
           <CardContent className="p-6">
             <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="flex flex-wrap items-center gap-3">

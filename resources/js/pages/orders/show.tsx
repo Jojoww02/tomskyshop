@@ -283,11 +283,11 @@ export default function OrderShow() {
     <AppLayout breadcrumbs={[{ title: 'Orders', href: '/orders' }, { title: liveOrder.order_number, href: `/orders/${liveOrder.order_number}` }]}>
       <Head title={`Order ${liveOrder.order_number}`} />
 
-      <div className="mx-auto w-full max-w-3xl px-4 py-8">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <h1 className="font-orbitron text-2xl font-bold text-white">{liveOrder.order_number}</h1>
-            <p className="mt-1 text-slate-400">{liveOrder.game?.name ?? '-'}</p>
+      <div className="mx-auto w-full max-w-3xl min-w-0 overflow-x-clip px-3 sm:px-4 py-6 sm:py-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="font-orbitron text-lg sm:text-2xl font-bold text-white break-all">{liveOrder.order_number}</h1>
+            <p className="mt-1 text-sm text-slate-400 break-words">{liveOrder.game?.name ?? '-'}</p>
           </div>
           <Link href="/orders">
             <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer">
@@ -584,9 +584,9 @@ export default function OrderShow() {
               <CardContent className="p-6 text-white">
                 <div className="flex flex-col gap-6 md:flex-row md:items-center">
                   {/* Left: QR Image Box */}
-                  <div className="flex flex-col items-center justify-center md:w-72 flex-shrink-0">
+                  <div className="flex flex-col items-center justify-center w-full max-w-[288px] mx-auto md:mx-0 md:w-72 flex-shrink-0">
                     {qrDataUrl ? (
-                      <div className="w-full rounded-2xl bg-white p-4 text-center text-slate-900 shadow-2xl">
+                      <div className="w-full rounded-2xl bg-white p-3.5 sm:p-4 text-center text-slate-900 shadow-2xl">
                         <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2">
                           <span className="text-xs font-extrabold tracking-wider text-slate-800">QRIS</span>
                           <span className="rounded bg-orange-100 px-2 py-0.5 text-[10px] font-bold text-orange-700">
@@ -605,7 +605,7 @@ export default function OrderShow() {
                         <img
                           src={qrDataUrl}
                           alt={`QRIS ${liveOrder.order_number}`}
-                          className="mx-auto my-2 h-56 w-56 rounded-lg"
+                          className="mx-auto my-2 h-48 w-48 sm:h-56 sm:w-56 max-w-full rounded-lg"
                         />
                         <div className="text-lg font-extrabold text-orange-600">{formatRupiah(qrisAmount)}</div>
                         <div className="text-[11px] text-slate-500 mt-0.5">Nominal terkunci otomatis saat di-scan</div>

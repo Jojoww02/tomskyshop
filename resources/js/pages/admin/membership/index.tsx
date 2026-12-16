@@ -120,7 +120,7 @@ export default function AdminMembershipPage() {
     <AppLayout breadcrumbs={[{ title: 'Admin', href: '/admin' }, { title: 'Manajemen Membership', href: '/admin/membership' }]}>
       <Head title="Admin Membership & Tier Config - TomSkyShop" />
 
-      <div className="mx-auto w-full max-w-7xl px-4 py-8 space-y-6">
+      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-4 py-8 space-y-6">
         <div>
           <h1 className="font-orbitron text-2xl font-bold text-white">Manajemen Membership &amp; Konfigurasi Tier</h1>
           <p className="text-sm text-slate-400">
@@ -142,7 +142,7 @@ export default function AdminMembershipPage() {
         )}
 
         {/* Flow A.1: Dynamic AppConfig.membershipConfig & disabledPayments */}
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
           <CardContent className="p-6 space-y-5">
             <div className="flex items-center gap-2 text-lg font-bold text-white">
               <Settings className="h-5 w-5 text-amber-400" />
@@ -245,7 +245,7 @@ export default function AdminMembershipPage() {
         </Card>
 
         {/* Flow B.3: Verifikasi Permintaan Upgrade Membership */}
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
           <CardContent className="p-6">
             <div className="flex items-center gap-2 text-lg font-bold text-white mb-4">
               <Crown className="h-5 w-5 text-amber-400" />
@@ -327,7 +327,7 @@ export default function AdminMembershipPage() {
         </Card>
 
         {/* Flow A.2: Edit Tier Member Manual */}
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
           <CardContent className="p-6">
             <div className="flex items-center gap-2 text-lg font-bold text-white mb-4">
               <Users className="h-5 w-5 text-blue-400" />

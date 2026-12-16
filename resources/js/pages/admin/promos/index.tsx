@@ -61,7 +61,7 @@ export default function AdminPromosIndex() {
     >
       <Head title="Admin - Kupon & Promo" />
 
-      <div className="mx-auto w-full max-w-7xl px-4 py-8">
+      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-4 py-8">
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="font-orbitron text-3xl font-bold text-white">Kupon &amp; Promo</h1>
@@ -69,7 +69,7 @@ export default function AdminPromosIndex() {
               Kelola kode kupon diskon resmi dengan batas minimum belanja &amp; maksimal potongan agar margin tetap aman.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href="/admin">
               <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer">
                 Dashboard
@@ -84,7 +84,7 @@ export default function AdminPromosIndex() {
           </div>
         </div>
 
-        <Card className="border-slate-800 bg-slate-900/80">
+        <Card className="min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
           <CardContent className="p-6">
             <div className="mb-4 flex items-center justify-between text-sm text-slate-400">
               <span>Daftar Kupon Resmi Admin</span>

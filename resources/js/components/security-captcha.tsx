@@ -136,23 +136,23 @@ export function SecurityCaptcha({ siteKey = '', value, onChange, error, refreshK
 
   if (cleanSiteKey) {
     return (
-      <div className="space-y-1.5">
-        <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-3">
+      <div className="space-y-1.5 min-w-0 max-w-full">
+        <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-3 overflow-x-auto max-w-full">
           <div ref={turnstileRef} />
         </div>
-        {error && <div className="text-xs text-red-400">{error}</div>}
+        {error && <div className="text-xs text-red-400 break-words">{error}</div>}
       </div>
     );
   }
 
   return (
-    <div className="space-y-1.5">
-      <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-3.5 text-white">
-        <div className="flex items-center justify-between gap-3">
+    <div className="space-y-1.5 min-w-0 max-w-full">
+      <div className="rounded-xl border border-[#2a2d39] bg-[#1a1c23] p-3.5 text-white min-w-0">
+        <div className="flex items-center justify-between gap-3 min-w-0">
           <button
             type="button"
             onClick={handleToggleCheckbox}
-            className="flex items-center gap-3 text-left cursor-pointer"
+            className="flex min-w-0 items-center gap-3 text-left cursor-pointer"
           >
             <div
               className={`flex h-6 w-6 items-center justify-center rounded-md border transition ${

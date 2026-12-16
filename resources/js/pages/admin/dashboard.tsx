@@ -87,7 +87,7 @@ export default function AdminDashboard() {
     >
       <Head title="Admin Dashboard" />
 
-      <div className="mx-auto w-full max-w-7xl px-4 py-8 space-y-8">
+      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-4 py-8 space-y-8">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
@@ -165,14 +165,14 @@ export default function AdminDashboard() {
             <TrendingUp className="h-5 w-5 text-emerald-400" />
           </CardHeader>
           <CardContent>
-            <div className="text-4xl font-bold text-emerald-400">{formatCurrency(stats.totalSales)}</div>
+            <div className="text-2xl sm:text-4xl font-bold text-emerald-400 break-all">{formatCurrency(stats.totalSales)}</div>
           </CardContent>
         </Card>
 
         {/* Charts Grid */}
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Daily Sales & Orders Line Chart */}
-          <Card className="border-slate-800 bg-slate-900/80">
+          <Card className="min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
             <CardHeader>
               <CardTitle className="text-white">Penjualan & Order Harian</CardTitle>
             </CardHeader>
@@ -211,7 +211,7 @@ export default function AdminDashboard() {
           </Card>
 
           {/* Orders by Status Bar Chart */}
-          <Card className="border-slate-800 bg-slate-900/80">
+          <Card className="min-w-0 overflow-hidden border-slate-800 bg-slate-900/80">
             <CardHeader>
               <CardTitle className="text-white">Status Orders</CardTitle>
             </CardHeader>

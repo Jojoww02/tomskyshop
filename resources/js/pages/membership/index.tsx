@@ -105,7 +105,7 @@ export default function MembershipPage() {
     <AppLayout breadcrumbs={[{ title: 'Beranda', href: '/' }, { title: 'Membership VIP', href: '/membership' }]}>
       <Head title="Upgrade Membership - TomSkyShop" />
 
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 space-y-6">
+      <div className="mx-auto w-full max-w-6xl min-w-0 overflow-x-clip px-3 sm:px-4 py-6 sm:py-8 space-y-6">
         {flash?.success && (
           <div className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">
             <CheckCircle2 className="h-5 w-5 text-emerald-400 flex-shrink-0" />
@@ -120,32 +120,32 @@ export default function MembershipPage() {
         )}
 
         {/* Current Membership Banner */}
-        <Card className="border-amber-500/30 bg-gradient-to-br from-[#232034] via-[#232631] to-[#1a1c23]">
-          <CardContent className="p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div>
+        <Card className="min-w-0 overflow-hidden border-amber-500/30 bg-gradient-to-br from-[#232034] via-[#232631] to-[#1a1c23]">
+          <CardContent className="p-4 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 min-w-0">
+            <div className="min-w-0">
               <div className="inline-flex items-center gap-2 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300">
-                <Crown className="h-3.5 w-3.5" />
-                Status Membership Anda
+                <Crown className="h-3.5 w-3.5 flex-shrink-0" />
+                <span>Status Membership Anda</span>
               </div>
-              <div className="mt-2 font-orbitron text-3xl font-extrabold text-white">
+              <div className="mt-2 font-orbitron text-2xl sm:text-3xl font-extrabold text-white break-words">
                 {buyer.membership_tier_name}{' '}
-                <span className="text-lg text-amber-400 font-semibold">
+                <span className="block sm:inline text-base sm:text-lg text-amber-400 font-semibold">
                   ({buyer.discount_percent > 0 ? `Diskon Otomatis -${buyer.discount_percent}%` : 'Harga Reguler'})
                 </span>
               </div>
-              <p className="mt-1 text-xs text-slate-300">
-                Saldo Wallet Aktif: <strong className="text-emerald-300">{formatRupiah(buyer.balance)}</strong> • Potongan tier berlaku otomatis di semua produk game tanpa perlu kode kupon.
+              <p className="mt-1 text-xs text-slate-300 break-words">
+                Saldo Wallet Aktif: <strong className="text-emerald-300">{formatRupiah(buyer.balance)}</strong> • Potongan tier berlaku otomatis di semua produk game &amp; voucher tanpa perlu kode kupon.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Link href="/price-table">
-                <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-2 w-full md:w-auto">
+              <Link href="/price-table" className="w-full sm:w-auto">
+                <Button variant="outline" className="w-full sm:w-auto border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer">
                   <TableProperties className="mr-2 h-4 w-4" />
                   Cek Tabel Perbandingan Harga
                 </Button>
               </Link>
-              <Link href="/wallet">
-                <Button className="bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
+              <Link href="/wallet" className="w-full sm:w-auto">
+                <Button className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer">
                   <Wallet className="mr-2 h-4 w-4" />
                   Isi Saldo Wallet
                 </Button>
@@ -219,8 +219,8 @@ export default function MembershipPage() {
 
         {/* Form Checkout Upgrade Membership */}
         {currentRank < 3 && (
-          <Card className="border-[#2a2d39] bg-[#232631]/90">
-            <CardContent className="p-6">
+          <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
+            <CardContent className="p-4 sm:p-6 min-w-0">
               <h2 className="text-lg font-bold text-white">Form Upgrade ke {selectedTierCfg?.name}</h2>
               <p className="text-xs text-[#8a8f9e] mt-1">
                 Pilih pembayaran via <strong>SALDO_BUYER</strong> untuk aktif instan otomatis dalam 1 detik, atau Transfer Bank / QRIS untuk verifikasi Admin.
@@ -318,15 +318,15 @@ export default function MembershipPage() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between border-t border-[#2a2d39] pt-4">
-                  <div className="text-sm text-slate-300">
-                    Biaya Upgrade:{' '}
-                    <strong className="text-lg text-white">{formatRupiah(selectedTierCfg?.price ?? 0)}</strong>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-[#2a2d39] pt-4">
+                  <div className="flex items-baseline justify-between sm:justify-start gap-2 text-sm text-slate-300">
+                    <span>Biaya Upgrade:</span>
+                    <strong className="text-lg text-white tabular-nums">{formatRupiah(selectedTierCfg?.price ?? 0)}</strong>
                   </div>
                   <Button
                     type="submit"
                     disabled={upgradeForm.processing || Boolean(walletShortfall)}
-                    className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold cursor-pointer"
+                    className="w-full sm:w-auto bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold cursor-pointer"
                   >
                     {upgradeForm.processing
                       ? 'Memproses Upgrade...'
@@ -341,8 +341,8 @@ export default function MembershipPage() {
         )}
 
         {/* Riwayat Request Upgrade */}
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
-          <CardContent className="p-6">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
+          <CardContent className="p-4 sm:p-6 min-w-0">
             <h3 className="text-base font-bold text-white mb-4">Riwayat Upgrade Membership</h3>
             {requests.length === 0 ? (
               <p className="text-sm text-[#8a8f9e]">Belum ada riwayat permintaan upgrade.</p>
