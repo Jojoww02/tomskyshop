@@ -151,7 +151,7 @@ export default function AdminWalletPage() {
     <AppLayout breadcrumbs={[{ title: 'Admin', href: '/admin' }, { title: 'Wallet, Digiflazz & Audit', href: '/admin/wallet' }]}>
       <Head title="Admin Wallet, Digiflazz Deposit & Audit - TomSkyShop" />
 
-      <div className="mx-auto w-full max-w-7xl px-4 py-8 space-y-6">
+      <div className="mx-auto w-full max-w-7xl min-w-0 overflow-x-clip px-4 py-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-orbitron text-2xl font-bold text-white">Manajemen Wallet, Digiflazz &amp; Audit Logs</h1>
@@ -184,7 +184,7 @@ export default function AdminWalletPage() {
 
         {/* Section 1: Saldo Digiflazz & Request Tiket Deposit Supplier Digiflazz (/v1/deposit) */}
         <div className="grid gap-6 lg:grid-cols-5">
-          <Card className="lg:col-span-2 border-cyan-500/30 bg-gradient-to-br from-[#19283a] to-[#232631]">
+          <Card className="lg:col-span-2 min-w-0 overflow-hidden border-cyan-500/30 bg-gradient-to-br from-[#19283a] to-[#232631]">
             <CardContent className="p-6 space-y-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-300">
                 <Coins className="h-4 w-4" />
@@ -192,7 +192,7 @@ export default function AdminWalletPage() {
               </div>
               <div>
                 <div className="text-xs text-slate-400">Saldo Deposit Aktif Digiflazz</div>
-                <div className="mt-1 font-orbitron text-3xl font-extrabold text-white">
+                <div className="mt-1 font-orbitron text-2xl sm:text-3xl font-extrabold text-white break-all">
                   {digiflazzSaldo !== null ? formatRupiah(digiflazzSaldo) : 'Belum Terhubung'}
                 </div>
               </div>
@@ -251,7 +251,7 @@ export default function AdminWalletPage() {
             </CardContent>
           </Card>
 
-          <Card className="lg:col-span-3 border-[#2a2d39] bg-[#232631]/90">
+          <Card className="lg:col-span-3 min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
             <CardContent className="p-6">
               <h2 className="text-base font-bold text-white mb-3">Riwayat Tiket Deposit Supplier Digiflazz</h2>
               {digiflazzDeposits.length === 0 ? (
@@ -289,7 +289,7 @@ export default function AdminWalletPage() {
         </div>
 
         {/* Section 2: Flow A - Approval Isi Saldo Manual Buyer (Anti Double-Credit) */}
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
           <CardContent className="p-6">
             <div className="flex items-center gap-2 mb-4">
               <Wallet className="h-5 w-5 text-emerald-400" />
@@ -372,7 +372,7 @@ export default function AdminWalletPage() {
         {/* Section 3: Flow B (Gift Card Generator), Flow E (Penyesuaian Saldo Admin), & Langkah 4 (Tes WA Fonnte) */}
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Gift Card Generator */}
-          <Card className="border-[#2a2d39] bg-[#232631]/90">
+          <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
             <CardContent className="p-6 space-y-4">
               <div className="flex items-center gap-2 text-base font-bold text-white">
                 <Gift className="h-5 w-5 text-pink-400" />
@@ -461,7 +461,7 @@ export default function AdminWalletPage() {
           </Card>
 
           {/* Flow E: Penyesuaian Saldo Buyer + Wajib Audit Log */}
-          <Card className="border-[#2a2d39] bg-[#232631]/90">
+          <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
             <CardContent className="p-6 space-y-4">
               <div className="flex items-center gap-2 text-base font-bold text-white">
                 <Wallet className="h-5 w-5 text-amber-400" />
@@ -540,7 +540,7 @@ export default function AdminWalletPage() {
           </Card>
 
           {/* Langkah 4: Tes Kirim WhatsApp Fonnte */}
-          <Card className="border-[#2a2d39] bg-[#232631]/90">
+          <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
             <CardContent className="p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-base font-bold text-white">
@@ -593,7 +593,7 @@ export default function AdminWalletPage() {
         </div>
 
         {/* Section 4: Tabel Audit Logs */}
-        <Card className="border-[#2a2d39] bg-[#232631]/90">
+        <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
           <CardContent className="p-6">
             <div className="flex items-center gap-2 mb-4">
               <FileText className="h-5 w-5 text-blue-400" />

@@ -664,8 +664,8 @@ export function AppHeader({ breadcrumbs = [] }: AppHeaderProps) {
       </div>
 
       {breadcrumbs.length > 1 && (
-        <div className="border-slate-800 border-b bg-[#1a1c23]/50">
-          <div className="mx-auto flex h-12 w-full items-center justify-start px-4 text-slate-400 md:max-w-7xl">
+        <div className="border-slate-800 border-b bg-[#1a1c23]/50 w-full overflow-x-clip">
+          <div className="mx-auto flex h-12 w-full min-w-0 items-center justify-start overflow-x-auto px-4 text-slate-400 md:max-w-7xl">
             <Breadcrumbs breadcrumbs={breadcrumbs} />
           </div>
         </div>

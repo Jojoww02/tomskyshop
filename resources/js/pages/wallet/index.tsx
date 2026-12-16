@@ -112,7 +112,7 @@ export default function WalletPage() {
     <AppLayout breadcrumbs={[{ title: 'Beranda', href: '/' }, { title: 'Wallet & Gift Card', href: '/wallet' }]}>
       <Head title="Saldo Wallet & Gift Card - TomSkyShop" />
 
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 space-y-6">
+      <div className="mx-auto w-full max-w-6xl min-w-0 overflow-x-clip px-3 sm:px-4 py-6 sm:py-8 space-y-6">
         {flash?.success && (
           <div className="flex items-center gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm text-emerald-200">
             <CheckCircle2 className="h-5 w-5 text-emerald-400 flex-shrink-0" />
@@ -127,16 +127,16 @@ export default function WalletPage() {
         )}
 
         {/* Top Header: Saldo Wallet & Nomor WhatsApp Fonnte */}
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card className="lg:col-span-2 border-emerald-500/30 bg-gradient-to-br from-[#1b2838] via-[#232631] to-[#1a1c23]">
-            <CardContent className="p-6 flex flex-col justify-between h-full">
-              <div className="flex items-start justify-between gap-4">
-                <div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 min-w-0">
+          <Card className="min-w-0 overflow-hidden lg:col-span-2 border-emerald-500/30 bg-gradient-to-br from-[#1b2838] via-[#232631] to-[#1a1c23]">
+            <CardContent className="p-4 sm:p-6 flex flex-col justify-between h-full min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-3 min-w-0">
+                <div className="min-w-0">
                   <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
-                    <Wallet className="h-3.5 w-3.5" />
-                    Saldo Wallet TomSkyShop (Rupiah Bulat)
+                    <Wallet className="h-3.5 w-3.5 flex-shrink-0" />
+                    <span>Saldo Wallet TomSkyShop (Rupiah Bulat)</span>
                   </div>
-                  <div className="mt-4 font-orbitron text-4xl font-extrabold text-white tracking-tight">
+                  <div className="mt-4 font-orbitron text-2xl sm:text-4xl font-extrabold text-white tracking-tight break-all">
                     {formatRupiah(buyer.balance)}
                   </div>
                   <p className="mt-2 text-xs text-slate-400">
@@ -190,10 +190,10 @@ export default function WalletPage() {
         </div>
 
         {/* Flow A (Isi Saldo Manual) & Flow B (Redeem Gift Card) */}
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 min-w-0">
           {/* Flow A: Isi Saldo Manual */}
-          <Card className="border-[#2a2d39] bg-[#232631]/90">
-            <CardContent className="p-6 space-y-5">
+          <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
+            <CardContent className="p-4 sm:p-6 space-y-5 min-w-0">
               <div className="flex items-center gap-2.5">
                 <PlusCircle className="h-5 w-5 text-blue-400" />
                 <div>
@@ -213,7 +213,7 @@ export default function WalletPage() {
               >
                 <div className="space-y-2">
                   <Label className="text-white">Pilih Nominal Cepat</Label>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[25000, 50000, 100000, 250000].map((preset) => (
                       <button
                         key={preset}
@@ -339,8 +339,8 @@ export default function WalletPage() {
           </Card>
 
           {/* Flow B: Redeem Gift Card */}
-          <Card className="border-[#2a2d39] bg-[#232631]/90">
-            <CardContent className="p-6 space-y-5">
+          <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/90">
+            <CardContent className="p-4 sm:p-6 space-y-5 min-w-0">
               <div className="flex items-center gap-2.5">
                 <Gift className="h-5 w-5 text-pink-400" />
                 <div>

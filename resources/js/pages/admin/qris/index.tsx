@@ -202,7 +202,7 @@ export default function AdminQrisIndex() {
     >
       <Head title="Konfigurasi QRIS ShopeePay - Admin" />
 
-      <div className="mx-auto w-full max-w-5xl px-4 py-8 space-y-6">
+      <div className="mx-auto w-full max-w-5xl min-w-0 overflow-x-clip px-4 py-8 space-y-6">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="font-orbitron text-2xl font-bold text-white flex items-center gap-2.5">
@@ -283,8 +283,8 @@ export default function AdminQrisIndex() {
 
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Main Configuration Form */}
-          <div className="lg:col-span-2">
-            <Card className="border-[#2a2d39] bg-[#232631]/80">
+          <div className="lg:col-span-2 min-w-0">
+            <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/80">
               <CardContent className="p-6 text-white">
                 <form
                   onSubmit={(e) => {
@@ -517,8 +517,8 @@ export default function AdminQrisIndex() {
           </div>
 
           {/* Right Column: Live Dynamic QRIS Simulator / Preview */}
-          <div>
-            <Card className="border-[#2a2d39] bg-[#232631]/80">
+          <div className="min-w-0">
+            <Card className="min-w-0 overflow-hidden border-[#2a2d39] bg-[#232631]/80">
               <CardContent className="p-6 text-white space-y-4">
                 <div className="flex items-center gap-2 font-semibold text-white">
                   <Sparkles className="h-4 w-4 text-orange-400" />

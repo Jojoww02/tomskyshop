@@ -929,7 +929,7 @@ export default function GameShow() {
         key={product.id}
         type="button"
         onClick={() => handleSelectProduct(product)}
-        className={`text-left p-4 sm:p-5 rounded-2xl border-2 transition-all duration-200 cursor-pointer ${
+        className={`w-full min-w-0 overflow-hidden text-left p-3.5 sm:p-5 rounded-2xl border-2 transition-all duration-200 cursor-pointer ${
           isSelected
             ? isPass
               ? 'bg-amber-600/15 border-amber-400 shadow-lg shadow-amber-500/15'
@@ -939,7 +939,7 @@ export default function GameShow() {
               : 'bg-[#232631] border-[#2a2d39] hover:border-blue-500/50 hover:bg-[#2a2d39]'
         }`}
       >
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
               isPass
@@ -1009,8 +1009,8 @@ export default function GameShow() {
     <AppLayout>
       <Head title={`${game.name} - TomSkyShop`} />
 
-      <div className="min-h-screen bg-[#1a1c23] pb-24 lg:pb-12">
-        <div className="relative h-56 md:h-80 overflow-hidden">
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#1a1c23] pb-24 lg:pb-12">
+        <div className="relative h-56 md:h-80 w-full overflow-hidden">
           <img
             src={heroBannerSrc}
             alt={game.name}
@@ -1018,31 +1018,31 @@ export default function GameShow() {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#1a1c23] via-[#1a1c23]/80 to-[#1a1c23]/40" />
 
-          <div className="absolute bottom-0 left-0 right-0 p-6 sm:p-8">
-            <div className="max-w-7xl mx-auto">
+          <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-8">
+            <div className="max-w-7xl mx-auto min-w-0">
               <Link
                 href={isVoucherCatalog ? '/?tab=voucher#katalog-game' : '/#katalog-game'}
-                className="text-[#8a8f9e] hover:text-white mb-3 inline-flex items-center gap-2 cursor-pointer transition-colors text-sm"
+                className="text-[#8a8f9e] hover:text-white mb-2.5 inline-flex items-center gap-2 cursor-pointer transition-colors text-xs sm:text-sm"
               >
-                <ArrowLeft className="h-4 w-4" />
-                {isVoucherCatalog ? 'Kembali ke Katalog Voucher' : 'Kembali ke Daftar Game'}
+                <ArrowLeft className="h-4 w-4 flex-shrink-0" />
+                <span>{isVoucherCatalog ? 'Kembali ke Katalog Voucher' : 'Kembali ke Daftar Game'}</span>
               </Link>
-              <h1 className="text-3xl md:text-5xl font-bold text-white font-orbitron mb-1.5">
+              <h1 className="text-2xl sm:text-3xl md:text-5xl font-bold text-white font-orbitron mb-1 break-words">
                 {game.name}
               </h1>
               {game.category?.name && (
-                <p className="text-base md:text-lg text-[#8a8f9e]">{game.category.name}</p>
+                <p className="text-sm sm:text-base md:text-lg text-[#8a8f9e]">{game.category.name}</p>
               )}
             </div>
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="grid lg:grid-cols-12 gap-8 items-start">
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 min-w-0">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start min-w-0">
             {/* Kiri: Daftar Paket Game */}
-            <div className="lg:col-span-7 space-y-8">
+            <div className="min-w-0 w-full lg:col-span-7 space-y-6 sm:space-y-8">
               {(!isVoucherCatalog || passBundleProducts.length > 0) && (
-                <div className="bg-[#232631] border border-[#2a2d39] rounded-2xl p-2.5 flex flex-wrap items-center gap-2">
+                <div className="bg-[#232631] border border-[#2a2d39] rounded-2xl p-2 sm:p-2.5 flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => setCatalogFilter('all')}
@@ -1111,7 +1111,7 @@ export default function GameShow() {
                     <ServicePrimaryIcon className="h-6 w-6 text-blue-400" />
                     Paket Unggulan
                   </h2>
-                  <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
                     {featuredProducts.map((product: Product) => {
                       const isPass = isPassProduct(product);
                       const isSelected = selectedProduct?.id === product.id;
@@ -1120,7 +1120,7 @@ export default function GameShow() {
                           key={product.id}
                           type="button"
                           onClick={() => handleSelectProduct(product)}
-                          className={`text-left p-5 rounded-2xl border-2 transition-all duration-200 cursor-pointer ${
+                          className={`w-full min-w-0 overflow-hidden text-left p-4 sm:p-5 rounded-2xl border-2 transition-all duration-200 cursor-pointer ${
                             isSelected
                               ? 'bg-[#1e40af]/20 border-blue-500 shadow-lg shadow-blue-500/15'
                               : 'bg-[#232631] border-[#2a2d39] hover:border-blue-500/50 hover:bg-[#2a2d39]'
@@ -1191,18 +1191,18 @@ export default function GameShow() {
 
               {(catalogFilter === 'regular' || (catalogFilter === 'all' && visibleRegularProducts.length > 0)) && (
                 <section>
-                  <div className="flex items-center justify-between mb-5">
-                    <h2 className="text-xl sm:text-2xl font-bold text-white font-orbitron flex items-center gap-2">
-                      <ServicePrimaryIcon className="h-6 w-6 text-blue-400" />
-                      {catalogLabels.regularSection}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+                    <h2 className="text-lg sm:text-2xl font-bold text-white font-orbitron flex items-center gap-2 min-w-0">
+                      <ServicePrimaryIcon className="h-5 w-5 sm:h-6 sm:w-6 text-blue-400 flex-shrink-0" />
+                      <span className="break-words">{catalogLabels.regularSection}</span>
                     </h2>
-                    <span className="text-xs font-semibold text-slate-400 bg-[#232631] border border-[#2a2d39] px-3 py-1 rounded-full tabular-nums">
+                    <span className="text-xs font-semibold text-slate-400 bg-[#232631] border border-[#2a2d39] px-3 py-1 rounded-full tabular-nums flex-shrink-0">
                       {visibleRegularProducts.length} Paket
                     </span>
                   </div>
 
                   {visibleRegularProducts.length > 0 ? (
-                    <div className="grid sm:grid-cols-2 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
                       {visibleRegularProducts.map((product: Product) => renderProductCard(product))}
                     </div>
                   ) : (
@@ -1219,18 +1219,18 @@ export default function GameShow() {
 
               {(catalogFilter === 'pass' || (catalogFilter === 'all' && visiblePassProducts.length > 0)) && (
                 <section>
-                  <div className="flex items-center justify-between mb-5">
-                    <h2 className="text-xl sm:text-2xl font-bold text-white font-orbitron flex items-center gap-2">
-                      <Crown className="h-6 w-6 text-amber-400" />
-                      {catalogLabels.passSection}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+                    <h2 className="text-lg sm:text-2xl font-bold text-white font-orbitron flex items-center gap-2 min-w-0">
+                      <Crown className="h-5 w-5 sm:h-6 sm:w-6 text-amber-400 flex-shrink-0" />
+                      <span className="break-words">{catalogLabels.passSection}</span>
                     </h2>
-                    <span className="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-full tabular-nums">
+                    <span className="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-full tabular-nums flex-shrink-0">
                       {visiblePassProducts.length} Paket
                     </span>
                   </div>
 
                   {visiblePassProducts.length > 0 ? (
-                    <div className="grid sm:grid-cols-2 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
                       {visiblePassProducts.map((product: Product) => renderProductCard(product))}
                     </div>
                   ) : (
@@ -1264,12 +1264,12 @@ export default function GameShow() {
             </div>
 
             {/* Kanan: Panel Checkout Satu Halaman (Cek ID + Promo + Metode Pembayaran + Bayar Langsung) */}
-            <div ref={orderPanelRef} id="panel-pembelian" className="lg:col-span-5 lg:sticky lg:top-6">
-              <div className="bg-[#232631] border border-[#2a2d39] rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5">
-                <div className="flex items-center justify-between gap-3 border-b border-[#2a2d39] pb-4">
-                  <h2 className="text-xl font-bold text-white flex items-center gap-2.5">
-                    <ShoppingCart className="h-6 w-6 text-blue-400" />
-                    Pesan &amp; Bayar Langsung
+            <div ref={orderPanelRef} id="panel-pembelian" className="min-w-0 w-full lg:col-span-5 lg:sticky lg:top-6">
+              <div className="min-w-0 overflow-hidden bg-[#232631] border border-[#2a2d39] rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a2d39] pb-4">
+                  <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2.5 min-w-0">
+                    <ShoppingCart className="h-5 w-5 sm:h-6 sm:w-6 text-blue-400 flex-shrink-0" />
+                    <span>Pesan &amp; Bayar Langsung</span>
                   </h2>
                   {isAuthenticated && buyerWallet && (
                     <Link
@@ -1596,7 +1596,7 @@ export default function GameShow() {
                   </div>
 
                   {paymentMethods.length > 0 ? (
-                    <div className="grid gap-2">
+                    <div className="grid grid-cols-1 gap-2 min-w-0">
                       {paymentMethods.map((method) => {
                         const isChosen = paymentMethod === method.code;
                         const isWallet = method.code === 'wallet';
@@ -1610,17 +1610,17 @@ export default function GameShow() {
                               userPickedPaymentRef.current = true;
                               setPaymentMethod(method.code);
                             }}
-                            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                            className={`w-full min-w-0 overflow-hidden flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer ${
                               isChosen
                                 ? 'border-blue-500 bg-blue-600/15'
                                 : 'border-[#2a2d39] bg-[#1a1c23] hover:border-blue-500/50'
                             }`}
                           >
-                            <div className="flex items-start gap-3 min-w-0">
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
                               <div className="mt-0.5">{renderPaymentIcon(method.code)}</div>
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
-                                  <span>{method.name}</span>
+                                  <span className="break-words">{method.name}</span>
                                   {isWallet && isAuthenticated && (
                                     <span
                                       className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -1686,7 +1686,7 @@ export default function GameShow() {
                         </p>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
                         {manualAccounts.map((acc) => {
                           const active = manualBank === acc.bank;
                           return (
@@ -1694,7 +1694,7 @@ export default function GameShow() {
                               key={acc.bank}
                               type="button"
                               onClick={() => setManualBank(acc.bank)}
-                              className={`rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
+                              className={`w-full min-w-0 overflow-hidden rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
                                 active
                                   ? 'border-blue-500 bg-blue-600/15'
                                   : 'border-[#2a2d39] bg-[#232631] hover:border-blue-500/50'
@@ -1840,11 +1840,11 @@ export default function GameShow() {
                         </div>
                       </>
                     )}
-                    <div className="flex items-center justify-between text-xs text-[#8a8f9e]">
-                      <span>
+                    <div className="flex items-center justify-between gap-3 text-xs text-[#8a8f9e]">
+                      <span className="min-w-0 break-words">
                         Subtotal ({quantity}x {selectedProduct.name})
                       </span>
-                      <span className="text-slate-200">{formatRupiah(subtotalBeforeCoupon)}</span>
+                      <span className="text-slate-200 flex-shrink-0">{formatRupiah(subtotalBeforeCoupon)}</span>
                     </div>
                     {appliedPromo && couponDiscount > 0 && (
                       <div className="flex items-center justify-between text-xs text-emerald-400">
@@ -1879,7 +1879,7 @@ export default function GameShow() {
                     type="button"
                     disabled={!canSubmitOrder}
                     onClick={handleSubmitOrder}
-                    className="w-full h-13 bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-blue-700 hover:to-blue-500 text-white font-bold rounded-2xl text-base shadow-lg shadow-blue-500/25 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed tabular-nums"
+                    className="w-full min-h-13 h-auto py-3 px-4 bg-gradient-to-r from-[#1e40af] to-[#3b82f6] hover:from-blue-700 hover:to-blue-500 text-white font-bold rounded-2xl text-sm sm:text-base leading-snug shadow-lg shadow-blue-500/25 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed tabular-nums"
                   >
                     {submittingOrder ? (
                       <>
